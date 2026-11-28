@@ -388,7 +388,6 @@ export const EFFECT_AND_TIMER_ALLOWLIST = {
     setTimeout: 0,
     setInterval: 0,
   },
-  "app/hooks/use-elapsed-ms.ts": { useEffect: 1, setTimeout: 0, setInterval: 1 },
 };
 
 const ZERO_EFFECT_TIMER_BUDGET = {

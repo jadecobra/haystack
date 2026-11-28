@@ -4,7 +4,6 @@ import { Card, DataTable, PageShell, TextLink } from "../components";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
-import { useElapsedMs } from "../hooks/use-elapsed-ms";
 import { formatBuiltLabel } from "@/lib/formatBuilt";
 import { parseSicQuery, sicForTicker, sicIndustryName } from "@/lib/screenSic";
 import {
@@ -24,10 +23,6 @@ const INDEX_OPTIONS: ScreenIndex[] = ["sp500", "sp400", "sp600", "sp1500"];
 
 type ScreenSlug = "sp500-oe-yield" | "sp1500-oe-yield";
 type CachedSnapshot = { snap: SectorSnapshot; raw: unknown };
-
-function formatElapsed(ms: number): string {
-  return `${(ms / 1000).toFixed(1)}s`;
-}
 
 function fmtPct(value: number | null): string {
   if (value === null) return "—";
@@ -75,7 +70,6 @@ function ScreenPageInner() {
   const cachedEntry = cache[neededSlug];
   const loadError = errors[neededSlug] ?? null;
   const waiting = !cachedEntry && !loadError;
-  const elapsedMs = useElapsedMs(waiting);
 
   useEffect(() => {
     void fetch("/api/contract", { cache: "no-store" }).catch(() => {});
@@ -239,8 +233,7 @@ function ScreenPageInner() {
           data-testid="screen-wait-status"
           aria-live="polite"
         >
-          {WAIT_STATUS}{" "}
-          <span data-testid="screen-wait-elapsed">{formatElapsed(elapsedMs)}</span>
+          {WAIT_STATUS}
         </p>
       ) : null}
       <p className="text-zinc-400 mb-6 text-sm sm:text-base">
@@ -311,6 +304,7 @@ function ScreenPageInner() {
           ) : null}
           <DataTable
             headers={headers}
+            loading={waiting}
             rows={waiting ? skeletonRows(headers.length) : rows}
           />
         </Card>
@@ -352,12 +346,11 @@ function ScreenFallback() {
         data-testid="screen-wait-status"
         aria-live="polite"
       >
-        {WAIT_STATUS}{" "}
-        <span data-testid="screen-wait-elapsed">{formatElapsed(0)}</span>
+        {WAIT_STATUS}
       </p>
       <p className="text-zinc-400 mb-6 text-sm sm:text-base">{DEFAULT_CAVEAT}</p>
       <Card variant="raised" className="overflow-hidden text-left">
-        <DataTable headers={BASE_HEADERS} rows={skeletonRows(BASE_HEADERS.length)} />
+        <DataTable headers={BASE_HEADERS} rows={skeletonRows(BASE_HEADERS.length)} loading />
       </Card>
     </PageShell>
   );

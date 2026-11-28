@@ -850,7 +850,6 @@ if (require.main === module) (async () => {
       fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);
       await page.screenshot({ path: path.join(outDir, 'wait.png'), fullPage: true });
       const waitStatus = (await page.locator('[data-testid="analyze-wait-status"]').textContent()) || '';
-      const waitElapsed = (await page.locator('[data-testid="analyze-wait-elapsed"]').textContent()) || '';
       const groupCount = await page.locator('th[scope="colgroup"]').count();
       const hasSkeleton = waitHtml.includes('Financial Metrics') && waitHtml.includes('—');
       const forbiddenWait = /cold start|waking|Render|API/i.test(waitStatus);
@@ -859,7 +858,6 @@ if (require.main === module) (async () => {
         [
           `ticker=${ticker}`,
           `status=${waitStatus.trim()}`,
-          `elapsed=${waitElapsed.trim()}`,
           `group_headers=${groupCount}`,
           `has_skeleton=${hasSkeleton}`,
           `forbidden_copy=${forbiddenWait}`,
@@ -867,6 +865,10 @@ if (require.main === module) (async () => {
       );
       if (forbiddenWait) {
         console.error('WAIT_UX_FAIL: forbidden copy in status line');
+        process.exit(1);
+      }
+      if (waitStatus.trim() !== 'Working…') {
+        console.error('WAIT_UX_FAIL: unexpected status line');
         process.exit(1);
       }
       await page.waitForFunction(
@@ -887,7 +889,6 @@ if (require.main === module) (async () => {
           `has_table=${hasTable}`,
           `ready_group_headers=${readyGroups}`,
           `wait_status=${waitStatus.trim()}`,
-          `wait_elapsed=${waitElapsed.trim()}`,
         ].join('\n') + '\n'
       );
       detection = await detectNextIssues(page);
