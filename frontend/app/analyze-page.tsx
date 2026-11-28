@@ -37,7 +37,6 @@ import {
   type PeerSortKey,
 } from '../lib/sectorTable';
 import { SectorTable } from './sector-table';
-import { useElapsedMs } from './hooks/use-elapsed-ms';
 import { normalizeTickerSegment } from './utils/ticker';
 import {
   createInitialAnalyzeFlowState,
@@ -346,10 +345,6 @@ function buildTableRows(args: {
   return tableRows;
 }
 
-function formatElapsed(ms: number): string {
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
 function headingWithCompany(ticker: string, companyName?: string | null): string {
   const name = companyName?.trim();
   return name ? `${ticker} · ${name}` : ticker;
@@ -380,7 +375,6 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
     createInitialAnalyzeFlowState,
   );
   const view = flow.view;
-  const elapsedMs = useElapsedMs(view.kind === 'waiting');
 
   const groupsCacheRef = useRef<MetricGroup[]>([]);
   // Render-safe mirror of groupsCacheRef (react-hooks/refs: no ref reads in render).
@@ -737,8 +731,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
               data-testid="analyze-wait-status"
               aria-live="polite"
             >
-              {WAIT_STATUS}{' '}
-              <span data-testid="analyze-wait-elapsed">{formatElapsed(elapsedMs)}</span>
+              {WAIT_STATUS}
             </p>
           )}
           <DataTable headers={headers} rows={rows} />

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ESLint } from "eslint";
+import { EFFECT_AND_TIMER_ALLOWLIST } from "./eslint.config.mjs";
 
 const FRONTEND_DIR = import.meta.dirname;
 
@@ -79,5 +80,21 @@ describe("frontend eslint boundaries (#168)", () => {
     );
     assert.equal(hits.length, 1);
     assert.match(hits[0].message, /exceeds allowlist cap \(1\)/);
+  });
+
+  it("forbids setInterval in allowlist and in removed elapsed hook (#176)", async () => {
+    for (const [file, budget] of Object.entries(EFFECT_AND_TIMER_ALLOWLIST)) {
+      assert.equal(budget.setInterval, 0, `${file} should have setInterval === 0`);
+    }
+    const messages = await lintSnippet(
+      "app/hooks/use-elapsed-ms.ts",
+      "window.setInterval(() => {}, 100);\n",
+    );
+    assert.ok(
+      messages.some(
+        (m) => m.ruleId === "haystack/no-unapproved-effects-or-timers",
+      ),
+      `expected haystack/no-unapproved-effects-or-timers, got: ${JSON.stringify(messages)}`,
+    );
   });
 });
