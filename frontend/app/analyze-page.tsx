@@ -734,7 +734,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
               {WAIT_STATUS}
             </p>
           )}
-          <DataTable headers={headers} rows={rows} />
+          <DataTable headers={headers} rows={rows} loading={view.kind === 'waiting'} />
           {peersTitle && peersBlock ? (
             <section className="mt-6" data-testid="peers-section">
               <h3 className="text-base sm:text-lg text-zinc-300 mb-1">{peersTitle}</h3>

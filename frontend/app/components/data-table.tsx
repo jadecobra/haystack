@@ -17,6 +17,7 @@ export interface DataTableProps {
   className?: string;
   framed?: boolean;
   headers: React.ReactNode[];
+  loading?: boolean;
   rows: DataTableRow[];
 }
 
@@ -24,6 +25,7 @@ const DataTable = ({
   className,
   framed = false,
   headers,
+  loading = false,
   rows,
 }: DataTableProps) => {
   // Match wrapper when framed; otherwise even-row stripe (first body row).
@@ -37,7 +39,10 @@ const DataTable = ({
         className
       )}
     >
-      <table className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0">
+      <table
+        aria-busy={loading || undefined}
+        className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0"
+      >
         <thead>
           <tr className="border-b border-edge">
             {headers.map((header, index) => (
@@ -93,7 +98,8 @@ const DataTable = ({
                         : cn(
                             "whitespace-nowrap border-l border-edge/40",
                             cellIndex % 2 === 1 && "bg-zinc-400/[0.04]"
-                          )
+                          ),
+                      loading && cell === "—" && "motion-safe:animate-pulse text-zinc-500"
                     )}
                   >
                     {cell}

@@ -304,6 +304,7 @@ function ScreenPageInner() {
           ) : null}
           <DataTable
             headers={headers}
+            loading={waiting}
             rows={waiting ? skeletonRows(headers.length) : rows}
           />
         </Card>
@@ -349,7 +350,7 @@ function ScreenFallback() {
       </p>
       <p className="text-zinc-400 mb-6 text-sm sm:text-base">{DEFAULT_CAVEAT}</p>
       <Card variant="raised" className="overflow-hidden text-left">
-        <DataTable headers={BASE_HEADERS} rows={skeletonRows(BASE_HEADERS.length)} />
+        <DataTable headers={BASE_HEADERS} rows={skeletonRows(BASE_HEADERS.length)} loading />
       </Card>
     </PageShell>
   );
