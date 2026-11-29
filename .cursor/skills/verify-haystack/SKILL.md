@@ -159,4 +159,4 @@ All under `.cursor/skills/verify-haystack/helpers/`, executable. Invocations:
 
 Keep the map honest with `/maintain-verification-skill` as the UI changes.
 
-If an implementation change alters copy, placeholders, locked labels, schema version, or contract fields that helpers grep, update `helpers/http`, `scripts/click-through/browser.cjs`, Stable handles above, and the matching `features/*.md` **in that same change**. Do not wait for `/verify-haystack` to discover drift.
+If an implementation alters copy, placeholders, locked labels, schema version, contract fields, or adds or changes loading states, animations, or accessibility semantics (`aria-busy`, focus, contrast) that helpers grep or render, update `helpers/http`, `scripts/click-through/browser.cjs` assertions across every affected route, Stable handles above, and the matching `features/*.md` **in that same change**. Do not wait for `/verify-haystack` to discover drift.
