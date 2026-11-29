@@ -31,4 +31,11 @@ describe("cellDelayMs", () => {
     assert.equal(cellDelayMs(-4, 2), cellDelayMs(0, 2));
     assert.equal(cellDelayMs(2, -4), cellDelayMs(2, 0));
   });
+
+  it("clamps non-finite indices safely to 0", () => {
+    assert.equal(cellDelayMs(Number.NaN, 0), 0);
+    assert.equal(cellDelayMs(0, Number.NaN), 0);
+    assert.equal(cellDelayMs(Number.POSITIVE_INFINITY, 2), cellDelayMs(0, 2));
+    assert.equal(cellDelayMs(2, Number.NEGATIVE_INFINITY), cellDelayMs(2, 0));
+  });
 });

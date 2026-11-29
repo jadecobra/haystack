@@ -141,10 +141,6 @@ progress.lm-spinner:indeterminate::-moz-progress-bar {
   display: none;
 }
 
-progress.lm-spinner:indeterminate::slider-fill {
-  display: none;
-}
-
 @supports not (background-clip: border-area) {
   progress.lm-spinner:indeterminate {
     background-clip: border-box;
@@ -202,7 +198,7 @@ progress.lm-spinner:indeterminate::slider-fill {
 }
 
 .lm-cell-reveal {
-  animation: lm-cell-resolve 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lm-cell-resolve 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-delay: var(--lm-cell-delay, 0ms);
 }
 
