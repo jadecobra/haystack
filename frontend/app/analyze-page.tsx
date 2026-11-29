@@ -727,10 +727,11 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
           ) : null}
           {view.kind === 'waiting' && (
             <p
-              className="text-sm sm:text-base text-zinc-400 mb-4"
+              className="text-sm sm:text-base text-zinc-400 mb-4 inline-flex items-center gap-2"
               data-testid="analyze-wait-status"
               aria-live="polite"
             >
+              <progress aria-label="Loading" className="lm-spinner shrink-0" />
               {WAIT_STATUS}
             </p>
           )}

@@ -59,3 +59,162 @@ body {
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   overflow-x: hidden;
 }
+
+@property --arc-start {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --arc-end {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 15deg;
+}
+
+@property --progress-dash-animation {
+  syntax: "*";
+  inherits: true;
+  initial-value: lm-spinner-dash 1.5s ease-in-out infinite;
+}
+
+@keyframes lm-spinner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lm-spinner-dash {
+  0% {
+    --arc-start: 0deg;
+    --arc-end: 15deg;
+  }
+  50% {
+    --arc-start: 90deg;
+    --arc-end: 270deg;
+  }
+  100% {
+    --arc-start: 360deg;
+    --arc-end: 15deg;
+  }
+}
+
+progress.lm-spinner:indeterminate {
+  --size: 1rem;
+  --thickness: 2px;
+  --spinner-color: var(--lm-foreground);
+  --track-color: var(--lm-edge-strong);
+  --_used-spinner-duration: 1.5s;
+  --progress-dash-animation: , lm-spinner-dash var(--_used-spinner-duration) ease-in-out infinite;
+
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--size);
+  height: var(--size);
+  padding: 0;
+  border: var(--thickness) solid transparent;
+  border-radius: 50%;
+  background-color: transparent;
+  background-image: conic-gradient(
+    from var(--arc-start),
+    var(--spinner-color) 0 var(--arc-end),
+    var(--track-color) var(--arc-end)
+  );
+  background-origin: border-box;
+  background-clip: border-area;
+  vertical-align: middle;
+  animation: lm-spinner-spin var(--_used-spinner-duration) linear infinite var(--progress-dash-animation);
+}
+
+progress.lm-spinner:indeterminate::-webkit-progress-bar {
+  display: none;
+}
+
+progress.lm-spinner:indeterminate::-webkit-progress-value {
+  display: none;
+}
+
+progress.lm-spinner:indeterminate::-moz-progress-bar {
+  display: none;
+}
+
+@supports not (background-clip: border-area) {
+  progress.lm-spinner:indeterminate {
+    background-clip: border-box;
+    mask-image: radial-gradient(
+      farthest-side,
+      transparent calc(100% - var(--thickness)),
+      #000 calc(100% - var(--thickness) + 0.5px)
+    );
+  }
+}
+
+@media (forced-colors: active) {
+  progress.lm-spinner:indeterminate {
+    forced-color-adjust: none;
+    --spinner-color: CanvasText;
+    --track-color: Canvas;
+  }
+}
+
+@keyframes lm-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.lm-skeleton-bar {
+  display: inline-block;
+  height: 0.875rem;
+  width: 4.5rem;
+  border-radius: 0.25rem;
+  vertical-align: middle;
+  background: linear-gradient(
+    90deg,
+    var(--lm-edge) 25%,
+    var(--lm-edge-strong) 50%,
+    var(--lm-edge) 75%
+  );
+  background-size: 200% 100%;
+  animation: lm-shimmer 1.4s ease-in-out infinite;
+  animation-delay: var(--lm-cell-delay, 0ms);
+}
+
+@keyframes lm-cell-resolve {
+  from {
+    opacity: 0.25;
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+.lm-cell-reveal {
+  animation: lm-cell-resolve 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--lm-cell-delay, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress.lm-spinner:indeterminate {
+    --_used-spinner-duration: 6s;
+    --progress-dash-animation: ;
+    --arc-end: 158deg;
+  }
+
+  .lm-skeleton-bar {
+    animation: none;
+    background: var(--lm-edge);
+  }
+
+  .lm-cell-reveal {
+    animation: none;
+  }
+}

@@ -229,10 +229,11 @@ function ScreenPageInner() {
         </p>
       ) : waiting ? (
         <p
-          className="text-sm sm:text-base text-zinc-400 mb-3"
+          className="text-sm sm:text-base text-zinc-400 mb-3 inline-flex items-center gap-2"
           data-testid="screen-wait-status"
           aria-live="polite"
         >
+          <progress aria-label="Loading" className="lm-spinner shrink-0" />
           {WAIT_STATUS}
         </p>
       ) : null}
@@ -342,10 +343,11 @@ function ScreenFallback() {
         S&P 500 owner-earnings yield
       </h1>
       <p
-        className="text-sm sm:text-base text-zinc-400 mb-3"
+        className="text-sm sm:text-base text-zinc-400 mb-3 inline-flex items-center gap-2"
         data-testid="screen-wait-status"
         aria-live="polite"
       >
+        <progress aria-label="Loading" className="lm-spinner shrink-0" />
         {WAIT_STATUS}
       </p>
       <p className="text-zinc-400 mb-6 text-sm sm:text-base">{DEFAULT_CAVEAT}</p>
