@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchAnalyzeWithRetry } from "@/lib/analyzeProxy";
+import {
+  buildAnalyzeProxyLog,
+  fetchAnalyzeWithRetry,
+  resolveRequestId,
+} from "@/lib/analyzeProxy";
 
 export const maxDuration = 60;
 
@@ -12,37 +16,77 @@ function backendOrigin(): string {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ ticker: string }> },
 ) {
+  const requestId = resolveRequestId(request.headers.get("x-request-id"));
+  const startedAt = performance.now();
   const { ticker } = await context.params;
   const symbol = (ticker || "").toUpperCase().trim();
   if (!symbol) {
-    return NextResponse.json({ error: "ticker required" }, { status: 400 });
+    console.log(
+      buildAnalyzeProxyLog({
+        requestId,
+        ticker: symbol,
+        status: 400,
+        totalMs: performance.now() - startedAt,
+      }),
+    );
+    return NextResponse.json(
+      { error: "ticker required" },
+      { status: 400, headers: { "x-request-id": requestId } },
+    );
   }
 
   const url = `${backendOrigin()}/analyze/${encodeURIComponent(symbol)}`;
-  const result = await fetchAnalyzeWithRetry(url);
+  const result = await fetchAnalyzeWithRetry(url, { requestId });
 
   if (result.kind === "upstream") {
+    console.log(
+      buildAnalyzeProxyLog({
+        requestId,
+        ticker: symbol,
+        status: result.status,
+        totalMs: performance.now() - startedAt,
+      }),
+    );
     return new NextResponse(result.body, {
       status: result.status,
-      headers: { "content-type": result.contentType },
+      headers: {
+        "content-type": result.contentType,
+        "x-request-id": requestId,
+      },
     });
   }
 
   if (result.kind === "timeout") {
+    console.log(
+      buildAnalyzeProxyLog({
+        requestId,
+        ticker: symbol,
+        status: 504,
+        totalMs: performance.now() - startedAt,
+      }),
+    );
     return NextResponse.json(
       {
         error: "upstream timeout",
         detail: "This is taking too long. Try again.",
       },
-      { status: 504 },
+      { status: 504, headers: { "x-request-id": requestId } },
     );
   }
 
+  console.log(
+    buildAnalyzeProxyLog({
+      requestId,
+      ticker: symbol,
+      status: 502,
+      totalMs: performance.now() - startedAt,
+    }),
+  );
   return NextResponse.json(
     { error: "backend unreachable", detail: result.detail },
-    { status: 502 },
+    { status: 502, headers: { "x-request-id": requestId } },
   );
 }

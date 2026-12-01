@@ -10,6 +10,27 @@ export interface AnalyzeProxyOptions {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
   maxAttempts?: number;
+  requestId?: string;
+}
+
+export function resolveRequestId(incoming?: string | null): string {
+  const trimmed = (incoming || "").trim();
+  return trimmed || crypto.randomUUID();
+}
+
+export function buildAnalyzeProxyLog(entry: {
+  requestId: string;
+  ticker: string;
+  status: number;
+  totalMs: number;
+}): string {
+  return JSON.stringify({
+    event: "analyze_proxy",
+    request_id: entry.requestId,
+    ticker: entry.ticker,
+    status: entry.status,
+    total_ms: Math.round(entry.totalMs * 10) / 10,
+  });
 }
 
 function isAbortError(err: unknown): boolean {
@@ -29,10 +50,15 @@ export async function fetchAnalyzeWithRetry(
   const timeoutMs = options.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
   const maxAttempts = Math.max(1, options.maxAttempts ?? MAX_UPSTREAM_ATTEMPTS);
 
+  const headers = options.requestId
+    ? { "x-request-id": options.requestId }
+    : undefined;
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const upstream = await fetchFn(url, {
         cache: "no-store",
+        headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
       const body = await upstream.text();
