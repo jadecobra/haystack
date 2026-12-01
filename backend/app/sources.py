@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import os
 import time
 from typing import Any
@@ -56,6 +57,30 @@ def _ms(start: float) -> float:
     return round((time.perf_counter() - start) * 1000.0, 1)
 
 
+_ANALYZE_TIMINGS: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "analyze_timings",
+    default=None,
+)
+
+
+def bind_analyze_timings_sink() -> tuple[
+    dict[str, Any],
+    contextvars.Token[dict[str, Any] | None],
+]:
+    sink: dict[str, Any] = {}
+    return sink, _ANALYZE_TIMINGS.set(sink)
+
+
+def _record_timings(timings_data: dict[str, Any]) -> None:
+    sink = _ANALYZE_TIMINGS.get()
+    if sink is not None:
+        sink.update(timings_data)
+
+
+def restore_analyze_timings(token: contextvars.Token[dict[str, Any] | None]) -> None:
+    _ANALYZE_TIMINGS.reset(token)
+
+
 def analyze(
     ticker: str,
     *,
@@ -103,15 +128,17 @@ def analyze(
             "peers": _safe_peers(ticker),
             "oe_basis_note": OE_BASIS_FINANCIAL if is_financial_company(ticker) else None,
         }
+        timings_data = {
+            "cache_hit": True,
+            "cache_source": None,
+            "facts_ms": 0.0,
+            "metrics_ms": 0.0,
+            "quote_ms": 0.0,
+            "total_ms": _ms(t0),
+        }
+        _record_timings(timings_data)
         if include_timings:
-            out["timings"] = {
-                "cache_hit": True,
-                "cache_source": None,
-                "facts_ms": 0.0,
-                "metrics_ms": 0.0,
-                "quote_ms": 0.0,
-                "total_ms": _ms(t0),
-            }
+            out["timings"] = timings_data
         return out
 
     from app import edgar, fred
@@ -121,7 +148,7 @@ def analyze(
     try:
         years, statements, cik, company_name = edgar.statements_for_ticker(
             ticker,
-            meta=facts_meta if include_timings else None,
+            meta=facts_meta,
         )
     except ValueError:
         raise
@@ -211,14 +238,16 @@ def analyze(
         "classification": classify(ticker, str(cik) if cik is not None else None),
         "peers": _safe_peers(ticker),
     }
+    cache_source = facts_meta.get("cache_source")
+    timings_data = {
+        "cache_hit": cache_source in ("mem", "disk"),
+        "cache_source": cache_source,
+        "facts_ms": facts_ms,
+        "metrics_ms": metrics_ms,
+        "quote_ms": quote_ms,
+        "total_ms": _ms(t0),
+    }
+    _record_timings(timings_data)
     if include_timings:
-        cache_source = facts_meta.get("cache_source")
-        out["timings"] = {
-            "cache_hit": cache_source in ("mem", "disk"),
-            "cache_source": cache_source,
-            "facts_ms": facts_ms,
-            "metrics_ms": metrics_ms,
-            "quote_ms": quote_ms,
-            "total_ms": _ms(t0),
-        }
+        out["timings"] = timings_data
     return out
