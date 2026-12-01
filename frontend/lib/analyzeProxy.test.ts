@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildAnalyzeProxyLog,
   fetchAnalyzeWithRetry,
   MAX_UPSTREAM_ATTEMPTS,
+  resolveRequestId,
   UPSTREAM_TIMEOUT_MS,
 } from "./analyzeProxy.ts";
 import {
@@ -123,5 +125,49 @@ describe("client timeout and retry coordination (#127)", () => {
     assert.equal(shouldRetryAnalyzeStatus(502), true);
     assert.equal(shouldRetryAnalyzeStatus(503), true);
     assert.equal(shouldRetryAnalyzeStatus(404), false);
+  });
+});
+
+describe("analyze proxy request-id and logging (#217)", () => {
+  it("forwards x-request-id header when requestId is provided", async () => {
+    let seenHeader: string | null = null;
+    const fetchFn: typeof fetch = (_url, init) => {
+      const headers = new Headers(init?.headers);
+      seenHeader = headers.get("x-request-id");
+      return Promise.resolve(
+        new Response(JSON.stringify({ ticker: "AAPL" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+
+    await fetchAnalyzeWithRetry("http://example.invalid/analyze/AAPL", {
+      fetchFn,
+      requestId: "req-xyz-789",
+    });
+
+    assert.equal(seenHeader, "req-xyz-789");
+  });
+
+  it("reuses incoming request id or generates a UUID and formats one JSON log line", () => {
+    assert.equal(resolveRequestId("  req-123  "), "req-123");
+    const generated = resolveRequestId(null);
+    assert.match(generated, /^[0-9a-f-]{36}$/i);
+
+    const line = buildAnalyzeProxyLog({
+      requestId: "req-123",
+      ticker: "AAPL",
+      status: 200,
+      totalMs: 42.345,
+    });
+    const parsed = JSON.parse(line);
+    assert.deepEqual(parsed, {
+      event: "analyze_proxy",
+      request_id: "req-123",
+      ticker: "AAPL",
+      status: 200,
+      total_ms: 42.3,
+    });
   });
 });

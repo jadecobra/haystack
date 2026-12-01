@@ -20,6 +20,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
+const { evaluateFrameBudget, summarizeTrace } = require('./perf-trace.cjs');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const skillDir = path.join(repoRoot, '.cursor/skills/verify-haystack');
@@ -764,8 +765,7 @@ if (require.main === module) (async () => {
     process.exit(code);
   }
 
-  const run = loadRun();
-  const origin = process.env.FRONTEND_ORIGIN || run.FRONTEND_ORIGIN;
+  const origin = process.env.FRONTEND_ORIGIN || loadRun().FRONTEND_ORIGIN;
   refuseOrigin(origin);
 
   const feature = process.env.FEATURE || (cmd === 'analyze' ? 'analyze-results' : 'home-search');
@@ -798,7 +798,48 @@ if (require.main === module) (async () => {
     process.exit(0);
   }
 
-  const page = await browser.newPage();
+  const reducedMotion =
+    process.argv.includes('--reduced-motion') || process.env.REDUCED_MOTION === 'reduce';
+  const context =
+    cmd === 'analyze'
+      ? await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          deviceScaleFactor: 3,
+          isMobile: true,
+          hasTouch: true,
+          reducedMotion: reducedMotion ? 'reduce' : 'no-preference',
+        })
+      : await browser.newContext();
+  if (cmd === 'analyze') {
+    await context.addInitScript(() => {
+      window.__perfLongFrames = [];
+      if (typeof PerformanceObserver !== 'function') return;
+      for (const entryType of ['longtask', 'long-animation-frame']) {
+        try {
+          const observer = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              window.__perfLongFrames.push({
+                entryType: entry.entryType,
+                name: entry.name,
+                startTime: entry.startTime,
+                duration: entry.duration,
+                blockingDuration:
+                  typeof entry.blockingDuration === 'number' ? entry.blockingDuration : null,
+              });
+            }
+          });
+          observer.observe({ type: entryType, buffered: true });
+        } catch {
+          /* entryType not supported in this browser build */
+        }
+      }
+    });
+  }
+  const page = await context.newPage();
+  const cdp = cmd === 'analyze' ? await context.newCDPSession(page) : null;
+  if (cdp) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  }
   try {
     await page.goto(origin + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
     const h1 = await page.locator('h1').first().textContent();
@@ -838,7 +879,28 @@ if (require.main === module) (async () => {
     }
 
     if (cmd === 'analyze') {
-      const ticker = (process.argv[3] || 'AAPL').toUpperCase();
+      const tickerArg = process.argv.slice(3).find((a) => a && !a.startsWith('-'));
+      const ticker = (tickerArg || 'AAPL').toUpperCase();
+      const traceEvents = [];
+      const traceComplete = new Promise((resolve) => {
+        cdp.once('Tracing.tracingComplete', resolve);
+      });
+      cdp.on('Tracing.dataCollected', (event) => {
+        if (event && Array.isArray(event.value)) {
+          traceEvents.push(...event.value);
+        }
+      });
+      await cdp.send('Tracing.start', {
+        categories: [
+          'devtools.timeline',
+          'disabled-by-default-devtools.timeline',
+          'disabled-by-default-devtools.timeline.frame',
+          'blink.animations',
+          'cc',
+          'benchmark',
+        ].join(','),
+        transferMode: 'ReportEvents',
+      });
       await page.route('**/api/analyze/**', async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         await route.continue();
@@ -896,6 +958,29 @@ if (require.main === module) (async () => {
       if (detection.hasIssues) {
         console.error(
           `NEXT_ISSUES_FAIL after analyze: visible Next issues badge (${detection.matchText || 'data-error=true'}; count=${detection.issueCount})`
+        );
+        process.exit(1);
+      }
+      await cdp.send('Tracing.end');
+      await traceComplete;
+      const observerEntries = await page.evaluate(() => window.__perfLongFrames || []);
+      const traceTag = reducedMotion ? 'trace-reduced' : 'trace';
+      const traceFile = path.join(outDir, `${traceTag}.json`);
+      fs.writeFileSync(traceFile, JSON.stringify({ traceEvents }));
+      const summary = summarizeTrace(traceEvents);
+      const budget = evaluateFrameBudget(summary, observerEntries, 200);
+      const summaryFile = path.join(outDir, `${traceTag}-summary.json`);
+      fs.writeFileSync(
+        summaryFile,
+        JSON.stringify({ reducedMotion, summary, budget, observerEntries }, null, 2) + '\n',
+      );
+      const breakdownText = budget.topBreakdown.map((b) => `${b.name}:${b.ms}ms`).join(',') || 'none';
+      console.log(
+        `PERF_TRACE reduced_motion=${reducedMotion} longest_ms=${budget.longestMs} trace_longest_ms=${budget.traceLongestMs} observer_longest_ms=${budget.observerLongestMs} worst=${budget.worstName} breakdown=${breakdownText} trace=${traceFile}`
+      );
+      if (!budget.passed) {
+        console.error(
+          `PERF_TRACE_FAIL: longest frame/task ${budget.longestMs} ms (> ${budget.thresholdMs} ms) [${budget.worstName}] breakdown=${breakdownText}`
         );
         process.exit(1);
       }

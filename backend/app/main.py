@@ -1,4 +1,9 @@
+import json
+import logging
 import os
+import sys
+import time
+import uuid
 from typing import Any, Literal
 
 import dotenv
@@ -19,9 +24,21 @@ from app.screen import (
     screen_build,
     universe_for_slug,
 )
-from app.sources import analyze
+from app.sources import (
+    analyze,
+    bind_analyze_timings_sink,
+    restore_analyze_timings,
+)
 
 dotenv.load_dotenv()
+
+_analyze_logger = logging.getLogger("longmuch.analyze")
+_analyze_logger.setLevel(logging.INFO)
+if not _analyze_logger.handlers:
+    _handler = logging.StreamHandler(sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    _analyze_logger.addHandler(_handler)
+_analyze_logger.propagate = False
 
 app = fastapi.FastAPI(title="LongMuch API", version="1.0.0")
 
@@ -70,6 +87,41 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def log_analyze_requests(request: fastapi.Request, call_next):
+    if not request.url.path.startswith("/analyze/"):
+        return await call_next(request)
+
+    request_id = (request.headers.get("x-request-id") or "").strip() or uuid.uuid4().hex
+    ticker = request.url.path.removeprefix("/analyze/").split("/")[0].upper()
+    timings, token = bind_analyze_timings_sink()
+    t0 = time.perf_counter()
+    try:
+        response = await call_next(request)
+    finally:
+        restore_analyze_timings(token)
+
+    response.headers["x-request-id"] = request_id
+    total_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    stages = {
+        "facts_ms": timings.get("facts_ms") if timings else None,
+        "metrics_ms": timings.get("metrics_ms") if timings else None,
+        "quote_ms": timings.get("quote_ms") if timings else None,
+    }
+    record = {
+        "event": "analyze_request",
+        "request_id": request_id,
+        "ticker": ticker,
+        "status": response.status_code,
+        "total_ms": total_ms,
+        "cache_hit": timings.get("cache_hit") if timings else None,
+        "cache_source": timings.get("cache_source") if timings else None,
+        "stages": stages,
+    }
+    _analyze_logger.info(json.dumps(record, separators=(",", ":")))
+    return response
 
 
 class MetricRow(pydantic.BaseModel):
