@@ -46,6 +46,34 @@ const DataTable = ({
   // Match wrapper when framed; otherwise even-row stripe (first body row).
   const headerBg = framed ? "bg-surface" : "bg-canvas";
 
+  const indexedRows: Array<
+    | { kind: "group"; title: string; isFirstGroup: boolean; rowIndex: number }
+    | { kind: "data"; cells: React.ReactNode[]; dataIndex: number; rowIndex: number }
+  > = [];
+  let seenGroup = false;
+  let dataCount = 0;
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex];
+    if (!Array.isArray(row) && row.kind === "group") {
+      indexedRows.push({
+        kind: "group",
+        title: row.title,
+        isFirstGroup: !seenGroup,
+        rowIndex,
+      });
+      seenGroup = true;
+    } else {
+      const cells = Array.isArray(row) ? row : row.cells;
+      indexedRows.push({
+        kind: "data",
+        cells,
+        dataIndex: dataCount,
+        rowIndex,
+      });
+      dataCount += 1;
+    }
+  }
+
   return (
     <div
       className={cn(
@@ -75,41 +103,35 @@ const DataTable = ({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, rowIndex) => {
-            if (!Array.isArray(row) && row.kind === "group") {
-              const isFirstGroup = !rows
-                .slice(0, rowIndex)
-                .some((r) => !Array.isArray(r) && r.kind === "group");
+          {indexedRows.map((entry) => {
+            if (entry.kind === "group") {
               return (
-                <tr key={`group-${rowIndex}`} className="bg-surface">
+                <tr key={`group-${entry.rowIndex}`} className="bg-surface">
                   <th
                     colSpan={Math.max(headers.length, 1)}
                     scope="colgroup"
                     className={cn(
                       "text-left py-3 sm:py-4 px-2 font-semibold text-zinc-100 bg-surface border-t-2 border-zinc-600",
-                      !isFirstGroup && "pt-5 sm:pt-6"
+                      !entry.isFirstGroup && "pt-5 sm:pt-6"
                     )}
                   >
-                    {row.title}
+                    {entry.title}
                   </th>
                 </tr>
               );
             }
-            const cells = Array.isArray(row) ? row : row.cells;
-            const dataIndex = rows
-              .slice(0, rowIndex)
-              .filter((r) => Array.isArray(r) || (!Array.isArray(r) && r.kind === "data"))
-              .length;
+            const { cells, dataIndex, rowIndex } = entry;
             const stripe = dataIndex % 2 === 0 ? "bg-canvas" : "bg-surface";
             return (
               <tr key={rowIndex} className={stripe}>
                 {cells.map((cell, cellIndex) => {
-                  const delay =
-                    cellIndex > 0 ? cellDelayMs(dataIndex, cellIndex - 1) : 0;
                   const showSkeleton =
                     loading && cell === "—" && cellIndex > 0;
                   const showReveal =
                     revealOnReady && !loading && cellIndex > 0;
+                  const delay = showReveal
+                    ? cellDelayMs(dataIndex, cellIndex - 1)
+                    : 0;
                   const delayStyle = {
                     "--lm-cell-delay": `${delay}ms`,
                   } as React.CSSProperties;
@@ -133,7 +155,6 @@ const DataTable = ({
                           <span
                             aria-hidden="true"
                             className="lm-skeleton-bar"
-                            style={delayStyle}
                           />
                           <span className="sr-only">—</span>
                         </>

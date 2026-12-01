@@ -48,6 +48,7 @@ import {
 import Link from 'next/link';
 
 import {
+  startTransition,
   useCallback,
   useEffect,
   useRef,
@@ -391,7 +392,9 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
     ): AnalyzeFlowState<Analysis, MetricGroup> => {
       const next = reduceAnalyzeFlow(flowRef.current, event);
       flowRef.current = next;
-      setFlow(next);
+      startTransition(() => {
+        setFlow(next);
+      });
       return next;
     },
     [],
@@ -417,7 +420,9 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
           return [] as MetricGroup[];
         }
         groupsCacheRef.current = contract.groups;
-        setCachedGroups(contract.groups);
+        startTransition(() => {
+          setCachedGroups(contract.groups);
+        });
         return contract.groups;
       })
       .catch(() => {
@@ -523,7 +528,9 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
           if (next.view.kind === 'ready') {
             if (result.groups?.length) {
               groupsCacheRef.current = result.groups;
-              setCachedGroups(result.groups);
+              startTransition(() => {
+                setCachedGroups(result.groups!);
+              });
             }
             yearsCacheRef.current = result.years;
             syncSharePath(displayTicker);
