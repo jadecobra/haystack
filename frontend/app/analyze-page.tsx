@@ -10,6 +10,7 @@ import {
   shouldRetryAnalyzeStatus,
 } from './utils/analyze-error';
 import { paybackSentence, type PaybackBlock } from '../lib/paybackCopy';
+import { buildTickerSummary } from '../lib/tickerSummary';
 import {
   classificationLabel,
   classificationSchemeLabel,
@@ -158,7 +159,16 @@ function parseAnalysis(value: unknown): Analysis | null {
       if (typeof cell !== 'string') return null;
       values[key] = cell;
     }
-    rows.push({ metric: row.metric, values });
+    let raw: Record<string, number | null> | undefined;
+    if (isRecord(row.raw)) {
+      raw = {};
+      for (const [key, cell] of Object.entries(row.raw)) {
+        if (cell === null || (typeof cell === 'number' && Number.isFinite(cell))) {
+          raw[key] = cell;
+        }
+      }
+    }
+    rows.push(raw ? { metric: row.metric, values, raw } : { metric: row.metric, values });
   }
   let groups: MetricGroup[] | undefined;
   if (Array.isArray(value.groups)) {
@@ -622,6 +632,18 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
 
   const sourceLabel = (ready?.source || 'api').toUpperCase();
   const paybackLine = ready ? paybackSentence(ready.ticker, ready.payback) : null;
+  const tickerSummary = ready
+    ? buildTickerSummary({
+        ticker: ready.ticker,
+        years: ready.years,
+        rows: ready.rows,
+        message: ready.message,
+        previous_close: ready.previous_close,
+        payback: ready.payback,
+        peers: ready.peers,
+        paybackLine,
+      })
+    : null;
   const classLabel = ready ? classificationLabel(ready.classification) : null;
   const classScheme = ready ? classificationSchemeLabel(ready.classification) : null;
   const peersBlock = ready?.peers ?? null;
@@ -719,12 +741,12 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
               </TextLink>
             </p>
           ) : null}
-          {paybackLine ? (
+          {view.kind === 'ready' && tickerSummary ? (
             <section
               className="text-sm sm:text-base text-zinc-300 mb-4"
-              data-testid="payback-section"
+              data-testid="ticker-summary"
             >
-              {paybackLine}
+              {tickerSummary}
               {ready?.oe_basis_note ? (
                 <span className="ml-1 text-xs text-zinc-500" data-testid="oe-basis-note">
                   {ready.oe_basis_note}
