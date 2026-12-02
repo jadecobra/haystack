@@ -890,6 +890,9 @@ if (require.main === module) (async () => {
           traceEvents.push(...event.value);
         }
       });
+      await page.evaluate(() => {
+        window.__perfLongFrames = [];
+      });
       await cdp.send('Tracing.start', {
         categories: [
           'devtools.timeline',

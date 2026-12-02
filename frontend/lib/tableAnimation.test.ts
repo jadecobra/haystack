@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { cellDelayMs } from "./tableAnimation.ts";
+
+const frontendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("cellDelayMs", () => {
   it("always returns a finite integer between 0 and 360 inclusive", () => {
@@ -37,5 +42,44 @@ describe("cellDelayMs", () => {
     assert.equal(cellDelayMs(0, Number.NaN), 0);
     assert.equal(cellDelayMs(Number.POSITIVE_INFINITY, 2), cellDelayMs(0, 2));
     assert.equal(cellDelayMs(2, Number.NEGATIVE_INFINITY), cellDelayMs(2, 0));
+  });
+});
+
+describe("loading animation budget (#218)", () => {
+  it("drops @property spinner rules and animates only transform/opacity", () => {
+    const css = fs.readFileSync(path.join(frontendDir, "app/globals.css"), "utf8");
+    assert.equal(css.includes("@property"), false, "globals.css must not define @property rules");
+    assert.equal(css.includes("background-position"), false, "shimmer must not animate background-position");
+    assert.equal(css.includes("filter:"), false, "reveal must not animate filter");
+
+    const reducedMatch = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*)\}\s*$/);
+    assert.ok(reducedMatch, "prefers-reduced-motion: reduce block must exist");
+    const reducedBlock = reducedMatch[1];
+    assert.match(reducedBlock, /progress\.lm-spinner:indeterminate[\s\S]*animation:\s*none/);
+    assert.match(reducedBlock, /\.lm-skeleton-bar[\s\S]*animation:\s*none/);
+    assert.match(reducedBlock, /\.lm-cell-reveal[\s\S]*animation:\s*none/);
+  });
+
+  it("shares one skeleton animation without per-cell delay and keeps a11y markers", () => {
+    const tableSrc = fs.readFileSync(
+      path.join(frontendDir, "app/components/data-table.tsx"),
+      "utf8",
+    );
+    assert.ok(tableSrc.includes('className="sr-only">—</span>'), "must keep sr-only em-dash fallback");
+    assert.equal(
+      /className="lm-skeleton-bar"[^>]*style=\{delayStyle\}/.test(tableSrc),
+      false,
+      "skeleton bars must not use per-cell delayStyle",
+    );
+
+    const analyzeSrc = fs.readFileSync(
+      path.join(frontendDir, "app/analyze-page.tsx"),
+      "utf8",
+    );
+    assert.ok(analyzeSrc.includes("startTransition"), "AnalyzePage must defer non-urgent flow updates with startTransition");
+    assert.ok(
+      analyzeSrc.includes('<progress aria-label="Loading" className="lm-spinner'),
+      "AnalyzePage must keep <progress aria-label=\"Loading\" className=\"lm-spinner...\">",
+    );
   });
 });
