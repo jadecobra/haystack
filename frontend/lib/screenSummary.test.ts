@@ -42,11 +42,11 @@ describe("buildScreenSummary", () => {
     });
     assert.equal(
       summary,
-      "S&P 500 as of 2026-11-30: 5 of 6 names ranked, median OE yield 16.65%. Top 3: CHTR (30.88%), LYB (19.04%), AES (16.65%). 1 row has a blank OE yield; 2 names in excluded.",
+      "S&P 500 as of 2026-11-30: 5 of 6 names ranked, median OE yield 16.7%. Top 3: CHTR (30.9%), LYB (19.0%), AES (16.7%). 1 row has a blank OE yield; 2 names left out (no 10-K facts or price).",
     );
   });
 
-  it("handles even count median and fewer than 3 ranked rows after filtering", () => {
+  it("handles even count median, omits zero blank-row count, and handles fewer than 3 ranked rows after filtering", () => {
     const summary = buildScreenSummary({
       indexLabel: "S&P 1500",
       priceAsOf: "2026-11-30",
@@ -55,7 +55,7 @@ describe("buildScreenSummary", () => {
     });
     assert.equal(
       summary,
-      "S&P 1500 as of 2026-11-30: 2 of 2 names ranked, median OE yield 4.00%. Top 2: NVDA (5.00%), GOOG (3.00%). 0 rows have a blank OE yield; 1 name in excluded.",
+      "S&P 1500 as of 2026-11-30: 2 of 2 names ranked, median OE yield 4.0%. Top 2: NVDA (5.0%), GOOG (3.0%). 1 name left out (no 10-K facts or price).",
     );
   });
 
@@ -68,7 +68,7 @@ describe("buildScreenSummary", () => {
     });
     assert.equal(
       summary,
-      "S&P 400 as of 2026-11-30: 0 of 1 names ranked. 1 row has a blank OE yield; 0 names in excluded.",
+      "S&P 400 as of 2026-11-30: 0 of 1 names ranked. 1 row has a blank OE yield; 0 names left out (no 10-K facts or price).",
     );
   });
 });

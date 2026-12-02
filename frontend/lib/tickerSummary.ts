@@ -54,9 +54,13 @@ export function conservativeOeYield(
   return { yield: avg, label: avgLabel };
 }
 
+function lastFiveFiscalYears(years: string[]): string[] {
+  return [...years].sort((a, b) => Number(a) - Number(b)).slice(-5);
+}
+
 /**
- * Fixed rule for the multi-year Owner Earnings per Share trend:
- * 1. Sort shown years chronologically (oldest to newest) and keep finite raw values.
+ * Fixed rule for the multi-year Owner Earnings per Share trend over the last 5 fiscal years only:
+ * 1. Sort shown years chronologically (oldest to newest), take the last 5 fiscal years, and keep finite raw values.
  * 2. Require at least two non-null years; otherwise return null.
  * 3. Compare each consecutive pair of years:
  *    - "rising": every year-over-year change is >= 0 and at least one is > 0.
@@ -70,9 +74,9 @@ export function oeTrend(
   const oeRow = rows.find((r) => r.metric === "Owner Earnings per Share");
   if (!oeRow?.raw) return null;
 
-  const sortedYears = [...years].sort((a, b) => Number(a) - Number(b));
+  const recentYears = lastFiveFiscalYears(years);
   const points: Array<{ year: string; value: number }> = [];
-  for (const year of sortedYears) {
+  for (const year of recentYears) {
     const val = oeRow.raw[year];
     if (typeof val === "number" && Number.isFinite(val)) {
       points.push({ year, value: val });
@@ -101,11 +105,13 @@ export function oeTrend(
 
 /**
  * Summarize data gaps from the analyze message (SEC XBRL field gaps and
- * missing Treasury years) and missing prior close. Returns null when there are no gaps.
+ * missing Treasury years) over the last 5 fiscal years only, plus missing prior close.
+ * Returns null when there are no gaps.
  */
 export function tickerDataGaps(input: TickerSummaryInput): string | null {
   const clauses: string[] = [];
   const msg = input.message ?? "";
+  const recentYears = new Set(lastFiveFiscalYears(input.years));
 
   const gapsMatch = msg.match(/;\s*gaps:\s*([^;]+(?:;\s*\d{4}:[^;]+)*)/i);
   if (gapsMatch) {
@@ -117,6 +123,7 @@ export function tickerDataGaps(input: TickerSummaryInput): string | null {
       const colonIdx = entry.indexOf(":");
       if (colonIdx > 0) {
         const year = entry.slice(0, colonIdx).trim();
+        if (recentYears.size > 0 && !recentYears.has(year)) continue;
         const fields = entry
           .slice(colonIdx + 1)
           .split(",")
@@ -135,7 +142,7 @@ export function tickerDataGaps(input: TickerSummaryInput): string | null {
     const yrs = treasuryMatch[1]
       .split(",")
       .map((y) => y.trim())
-      .filter(Boolean)
+      .filter((y) => Boolean(y) && (recentYears.size === 0 || recentYears.has(y)))
       .join(", ");
     if (yrs) {
       clauses.push(`${yrs} missing 30-year Treasury yield`);
@@ -148,6 +155,11 @@ export function tickerDataGaps(input: TickerSummaryInput): string | null {
 
   if (clauses.length === 0) return null;
   return `Data gaps: ${clauses.join("; ")}.`;
+}
+
+function stripRepeatedPrice(paybackLine: string): string {
+  const trimmed = paybackLine.replace(/^At \$[\d,]+\.\d{2},?\s+/, "");
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 /**
@@ -190,7 +202,11 @@ export function buildTickerSummary(input: TickerSummaryInput): string | null {
     );
   }
   if (input.paybackLine) {
-    parts.push(input.paybackLine);
+    parts.push(
+      cons && input.payback
+        ? stripRepeatedPrice(input.paybackLine)
+        : input.paybackLine,
+    );
   }
 
   const trend = oeTrend(input.years, input.rows);

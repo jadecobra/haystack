@@ -36,7 +36,7 @@ export function buildScreenSummary(input: ScreenSummaryInput): string {
   const parts: string[] = [];
   if (median != null) {
     parts.push(
-      `${input.indexLabel}${datePart}: ${sorted.length} of ${count} names ranked, median OE yield ${(median * 100).toFixed(2)}%.`,
+      `${input.indexLabel}${datePart}: ${sorted.length} of ${count} names ranked, median OE yield ${(median * 100).toFixed(1)}%.`,
     );
   } else {
     parts.push(
@@ -47,14 +47,21 @@ export function buildScreenSummary(input: ScreenSummaryInput): string {
   if (sorted.length > 0) {
     const top = sorted
       .slice(0, 3)
-      .map((r) => `${r.ticker} (${((r.oe_yield as number) * 100).toFixed(2)}%)`)
+      .map((r) => `${r.ticker} (${((r.oe_yield as number) * 100).toFixed(1)}%)`)
       .join(", ");
     parts.push(`Top ${Math.min(3, sorted.length)}: ${top}.`);
   }
 
-  parts.push(
-    `${blankCount} ${blankCount === 1 ? "row has" : "rows have"} a blank OE yield; ${input.excludedCount} ${input.excludedCount === 1 ? "name" : "names"} in excluded.`,
+  const tailParts: string[] = [];
+  if (blankCount > 0) {
+    tailParts.push(
+      `${blankCount} ${blankCount === 1 ? "row has" : "rows have"} a blank OE yield`,
+    );
+  }
+  tailParts.push(
+    `${input.excludedCount} ${input.excludedCount === 1 ? "name" : "names"} left out (no 10-K facts or price)`,
   );
+  parts.push(`${tailParts.join("; ")}.`);
 
   return parts.join(" ");
 }
