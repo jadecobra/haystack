@@ -31,7 +31,7 @@ describe("site nav (#65)", () => {
     assert.deepEqual(
       oeComparisonLinks().map((link) => link.label),
       [
-        "S&P 500",
+        "S&P",
         "Communication Services",
         "Consumer Discretionary",
         "Consumer Staples",

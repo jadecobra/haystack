@@ -15,6 +15,7 @@ import {
   type SectorSnapshot,
 } from "@/lib/sectorTable";
 import { listUnranked } from "@/lib/unranked";
+import { buildScreenSummary } from "@/lib/screenSummary";
 
 const WAIT_STATUS = "Working…";
 const SKELETON_ROW_COUNT = 12;
@@ -187,6 +188,15 @@ function ScreenPageInner() {
     activeIndex === "sp500"
       ? "S&P 500 owner-earnings yield"
       : `${indexLabel(activeIndex)} owner-earnings yield`;
+  const screenSummary =
+    data && !waiting
+      ? buildScreenSummary({
+          indexLabel: indexLabel(activeIndex),
+          priceAsOf: data.priceAsOf,
+          rows: shownRows,
+          excludedCount: data.excluded.length,
+        })
+      : null;
 
   return (
     <PageShell maxWidth="wide" textAlign="start">
@@ -301,6 +311,11 @@ function ScreenPageInner() {
             <p className="text-sm text-zinc-300 mb-3" data-testid="screen-sic-filter">
               Industry: {sicName ?? `SIC ${sicFilter}`}
               {sicName ? ` (SIC ${sicFilter})` : ""} · <TextLink href="/screen">clear</TextLink>
+            </p>
+          ) : null}
+          {screenSummary ? (
+            <p className="text-sm sm:text-base text-zinc-300 mb-3" data-testid="screen-summary">
+              {screenSummary}
             </p>
           ) : null}
           <DataTable
