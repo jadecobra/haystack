@@ -228,6 +228,7 @@ function parsePeers(value: unknown): PeersBlock | null | undefined {
   if (!isRecord(value)) return undefined;
   const { basis, group, sub_industry, fallback, total, peers } = value;
   if (
+    basis !== 'gics' &&
     basis !== 'sub_industry' &&
     basis !== 'industry_group' &&
     basis !== 'icb' &&

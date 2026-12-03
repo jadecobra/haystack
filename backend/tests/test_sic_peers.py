@@ -33,7 +33,7 @@ class RankTests(unittest.TestCase):
         }
         for i in range(11, 21):
             self.cos[str(i)] = _m(f"S{i}", 7372, i)
-        sic_peers.rank_peers(self.cos)
+        sic_peers.rank_peers(self.cos, constituents={})
 
     def test_same_sic_by_revenue_top8_excludes_self_and_no_revenue(self):
         p = self.cos["4"]["p"]
@@ -61,7 +61,7 @@ class RankTests(unittest.TestCase):
             "5": _co("E", 3572, 20_000_000),
             "6": _co("F", 3571, 30_000_000),
         }
-        sic_peers.rank_peers(cos)
+        sic_peers.rank_peers(cos, constituents={})
         # D sees A, F, B in 3571 (3 < 5 clear the floor): widens to 357x by revenue.
         self.assertEqual(cos["4"]["p"], ["1", "6", "5", "2"])
         self.assertEqual(cos["4"]["b"], "sic3")
@@ -125,7 +125,7 @@ class RuntimeTests(unittest.TestCase):
             "5": _co("EEE", 5651, 9e6),  # below the floor
             "6": _co("FFF", 5652, 2e9),  # 3-digit cousin
         }
-        sic_peers.rank_peers(cos)
+        sic_peers.rank_peers(cos, constituents={})
         data = {
             "tickers": {"DDD": "4", "DDD-P": "4"},
             "companies": cos,
@@ -142,15 +142,13 @@ class RuntimeTests(unittest.TestCase):
         self.assertIsNone(sic_peers.sic_peers_for("ZZZZ", data))
 
     def test_committed_map_every_ticker_including_sp500(self):
-        for t in ("CRWV", "GME"):
-            b = _safe_peers(t)
-            self.assertIsNotNone(b, t)
-            self.assertIn(b["basis"], ("icb", "icb_sector"))
-            self.assertGreaterEqual(len(b["peers"]), 1)
-            self.assertLessEqual(len(b["peers"]), sic_peers.MAX_PEERS)
-        for t in ("LULU", "AAPL", "JPM"):
-            self.assertIn(_safe_peers(t)["basis"], ("icb", "icb_sector"), t)
-        self.assertIn(_safe_peers("BRK.B")["basis"], ("sic", "sic3"))
+        b = _safe_peers("CRWV")
+        self.assertIsNotNone(b, "CRWV")
+        self.assertIn(b["basis"], ("icb", "icb_sector"))
+        self.assertGreaterEqual(len(b["peers"]), 1)
+        self.assertLessEqual(len(b["peers"]), sic_peers.MAX_PEERS)
+        for t in ("LULU", "AAPL", "JPM", "BRK.B", "GME"):
+            self.assertEqual(_safe_peers(t)["basis"], "gics", t)
 
     def test_no_network_at_lookup(self):
         from app import edgar
@@ -209,7 +207,7 @@ class ApiContractTests(unittest.TestCase):
             r = TestClient(app).get("/analyze/AAPL")
         self.assertEqual(r.status_code, 200)
         p = r.json()["peers"]
-        self.assertIn(p["basis"], ("icb", "icb_sector"))
+        self.assertEqual(p["basis"], "gics")
         self.assertEqual(p["sic"], 3571)
         self.assertEqual(p["total"], len(p["peers"]))
         self.assertNotIn("AAPL", [x["ticker"] for x in p["peers"]])
@@ -355,6 +353,64 @@ class IcbRankTests(unittest.TestCase):
         self.assertEqual(block["group"], "Prepackaged Software")
         self.assertEqual(block["sub_industry"], "Prepackaged Software")
         self.assertFalse(block["fallback"])
+
+
+class GicsAndNullSicTests(unittest.TestCase):
+    def test_sp1500_gics_ranking_within_sp1500_and_sector_widen(self):
+        from app import sp1500_map
+
+        cos = {
+            "1": _co("G1", 7372, 900_000_000),
+            "2": _co("G2", 7372, 800_000_000),
+            "3": _co("G3", 7372, 700_000_000),
+            "4": _co("GSEC", 3571, 600_000_000),
+            "5": _co("NONSP", 7372, 999_000_000),
+        }
+        cons = {
+            "G1": sp1500_map.Constituent("G1", "sp500", "Information Technology", "Systems Software"),
+            "G2": sp1500_map.Constituent("G2", "sp500", "Information Technology", "Systems Software"),
+            "G3": sp1500_map.Constituent("G3", "sp400", "Information Technology", "Systems Software"),
+            "GSEC": sp1500_map.Constituent("GSEC", "sp600", "Information Technology", "Hardware"),
+        }
+        tax = {
+            "NONSP": _entry("NONSP", "Information Technology", "Systems Software"),
+        }
+        sic_peers.rank_peers(cos, taxonomy=tax, constituents=cons)
+
+        self.assertEqual(cos["1"]["b"], "gics")
+        self.assertEqual(cos["1"]["p"], ["2", "3", "4"])
+        self.assertNotIn("5", cos["1"]["p"])
+
+        data = {"tickers": {"G1": "1"}, "companies": cos, "sics": {}}
+        block = sic_peers.sic_peers_for("G1", data, taxonomy=tax, constituents=cons)
+        self.assertIsNotNone(block)
+        self.assertEqual(block["basis"], "gics")
+        self.assertEqual(block["group"], "Information Technology")
+        self.assertEqual(block["sub_industry"], "Systems Software")
+        self.assertTrue(block["fallback"])
+        self.assertEqual([p["ticker"] for p in block["peers"]], ["G2", "G3", "GSEC"])
+
+    def test_sic_peers_for_returns_none_when_taxonomy_and_sic_missing(self):
+        cos = {
+            "1": {"t": "NOSIC", "n": "No Sic Inc"},
+            "2": {"t": "NOICB", "n": "No Icb Inc", "b": "icb", "p": ["1"]},
+        }
+        data = {"tickers": {"NOSIC": "1", "NOICB": "2"}, "companies": cos, "sics": {}}
+        self.assertIsNone(sic_peers.sic_peers_for("NOSIC", data, taxonomy={}))
+        self.assertIsNone(sic_peers.sic_peers_for("NOICB", data, taxonomy={}))
+
+    def test_every_sp1500_name_badge_taxonomy_matches_peers_basis(self):
+        from app import classification, sp1500_map
+
+        data = sic_peers.load()
+        constituents = sp1500_map.load_constituents()
+        mismatches = []
+        for ticker in constituents:
+            cls = classification.classify(ticker)
+            peers = sic_peers.sic_peers_for(ticker, data)
+            if cls is not None and peers is not None and cls["scheme"] != peers["basis"]:
+                mismatches.append((ticker, cls["scheme"], peers["basis"]))
+        self.assertEqual(mismatches, [])
 
 
 class SecDiskCacheTests(unittest.TestCase):

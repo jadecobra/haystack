@@ -12,8 +12,8 @@ export type PeerItem = {
 export type PeerRow = SectorRow;
 
 export type PeersBlock = {
-  /** sub_industry / industry_group: S&P 500 by GICS (#42). icb / icb_sector: US filers by ICB (#89). sic / sic3: fallback by SEC SIC (#54). */
-  basis: "sub_industry" | "industry_group" | "icb" | "icb_sector" | "sic" | "sic3";
+  /** gics: S&P 1500 by GICS (#156). sub_industry / industry_group: S&P 500 by GICS (#42). icb / icb_sector: US filers by ICB (#89). sic / sic3: fallback by SEC SIC (#54). */
+  basis: "gics" | "sub_industry" | "industry_group" | "icb" | "icb_sector" | "sic" | "sic3";
   group: string;
   sub_industry: string;
   fallback: boolean;
@@ -100,6 +100,13 @@ function sic3Digits(block: PeersBlock): string {
 /** Heading for the ticker-page peers section. Null when there is nothing to list. */
 export function peersHeading(block: PeersBlock | null | undefined): string | null {
   if (!block) return null;
+  if (block.basis === "gics") {
+    if (block.peers.length === 0) return block.reason ? "S&P 1500 peers" : null;
+    if (block.fallback) {
+      return `S&P 1500 peers (${block.group} sector, widened from ${block.sub_industry})`;
+    }
+    return `S&P 1500 peers (${block.sub_industry})`;
+  }
   if (block.basis === "icb" || block.basis === "icb_sector") {
     if (block.peers.length === 0) return block.reason ? "Industry peers — all US filers" : null;
     if (block.basis === "icb") {
@@ -126,6 +133,12 @@ export function peersHeading(block: PeersBlock | null | undefined): string | nul
 /** One-line subhead under the US filer peers heading. Null when the list is empty. */
 export function peersNote(block: PeersBlock | null | undefined): string | null {
   if (!block || block.peers.length === 0) return null;
+  if (block.basis === "gics") {
+    if (block.fallback) {
+      return `Fewer than 5 peers in ${block.sub_industry} cleared $10M revenue; widened to ${block.peers.length} of ${block.total} S&P 1500 companies in ${block.group} (GICS), sorted by OE yield.`;
+    }
+    return `Top ${block.peers.length} of ${block.total} S&P 1500 companies in ${block.sub_industry} (GICS) with annual revenue of at least $10M, ranked by latest revenue and sorted by OE yield.`;
+  }
   if (block.basis === "icb") {
     return `Top ${block.peers.length} of ${block.total} US SEC filers in ${block.sub_industry} (ICB) with annual revenue of at least $10M, ranked by latest revenue and sorted by OE yield.`;
   }

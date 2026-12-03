@@ -22,9 +22,9 @@ from app.sp1500_map import (
     load_constituents,
     lookup_constituent,
     parse_universe,
-    ticker_candidates,
     universe_tickers,
 )
+from app.tickers import ticker_candidates
 
 ScreenSlug = Literal["sp500-oe-yield", "sp1500-oe-yield"]
 

@@ -36,7 +36,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app import us_taxonomy
+from app import sp1500_map, us_taxonomy
+from app.tickers import ticker_candidates
 
 _PEER_MAP_NOTE = (
     "Peers by FTSE Russell ICB via NASDAQ Screener with SEC SIC fallback: "
@@ -170,8 +171,23 @@ def rank_peers(
     companies: dict[str, dict[str, Any]],
     *,
     taxonomy: Mapping[str, us_taxonomy.TaxonomyEntry] | None = None,
+    constituents: Mapping[str, sp1500_map.Constituent] | None = None,
 ) -> None:
     """Fill ``p`` (peer CIKs), ``b`` (basis) and ``why`` on each company in place."""
+    if constituents is None:
+        try:
+            constituents_map: Mapping[str, sp1500_map.Constituent] = sp1500_map.load_constituents()
+        except (OSError, ValueError):
+            constituents_map = {}
+    else:
+        constituents_map = constituents
+
+    constituents_by_cik: dict[str, sp1500_map.Constituent] = {}
+    for cik, co in companies.items():
+        constituent = sp1500_map.lookup_constituent(co.get("t") or "", constituents_map)
+        if constituent is not None:
+            constituents_by_cik[cik] = constituent
+
     entries_by_cik: dict[str, us_taxonomy.TaxonomyEntry] = {}
     if taxonomy is not None:
         for cik, co in companies.items():
@@ -179,12 +195,19 @@ def rank_peers(
             if entry is not None:
                 entries_by_cik[cik] = entry
 
+    by_gics_sub: dict[str, list[str]] = {}
+    by_gics_sector: dict[str, list[str]] = {}
     by_icb: dict[str, list[str]] = {}
     by_icb_sector: dict[str, list[str]] = {}
     by_sic: dict[int, list[str]] = {}
     for cik, co in companies.items():
         if float(co.get("r") or 0) < MIN_REVENUE:
             continue
+        constituent = constituents_by_cik.get(cik)
+        if constituent is not None:
+            if constituent.sub_industry:
+                by_gics_sub.setdefault(constituent.sub_industry, []).append(cik)
+            by_gics_sector.setdefault(constituent.sector, []).append(cik)
         if co.get("s") is not None:
             by_sic.setdefault(int(co["s"]), []).append(cik)
         entry = entries_by_cik.get(cik)
@@ -192,6 +215,8 @@ def rank_peers(
             by_icb.setdefault(entry.industry, []).append(cik)
             if entry.sector != "Miscellaneous":
                 by_icb_sector.setdefault(entry.sector, []).append(cik)
+    _sort_ciks_by_revenue(by_gics_sub, companies)
+    _sort_ciks_by_revenue(by_gics_sector, companies)
     _sort_ciks_by_revenue(by_icb, companies)
     _sort_ciks_by_revenue(by_icb_sector, companies)
     _sort_ciks_by_revenue(by_sic, companies)
@@ -204,6 +229,23 @@ def rank_peers(
         co.pop("p", None)
         co.pop("b", None)
         co.pop("why", None)
+        constituent = constituents_by_cik.get(cik)
+        if constituent is not None:
+            same_pool = (
+                by_gics_sub.get(constituent.sub_industry, [])
+                if constituent.sub_industry
+                else []
+            )
+            wide_pool = by_gics_sector.get(constituent.sector, [])
+            picked = _pick_peers(cik, same_pool, wide_pool, "gics", "gics")
+            if picked is not None:
+                co["p"], co["b"] = picked
+            else:
+                co["b"] = "gics"
+                co["why"] = (
+                    "no other S&P 1500 constituent in this GICS group reports annual revenue of at least $10M"
+                )
+            continue
         entry = entries_by_cik.get(cik)
         if entry is not None:
             same_pool = by_icb.get(entry.industry, [])
@@ -314,6 +356,7 @@ def diff_summary(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     peers_changed = sum(
         1 for c in set(oc) & set(nc) if oc[c].get("p") != nc[c].get("p")
     )
+    gics = sum(1 for c in nc.values() if c.get("b") == "gics")
     icb = sum(1 for c in nc.values() if c.get("b") == "icb")
     icb_sector = sum(1 for c in nc.values() if c.get("b") == "icb_sector")
     sic_count = sum(1 for c in nc.values() if c.get("b") == "sic")
@@ -322,7 +365,7 @@ def diff_summary(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
         f"companies: {len(nc)} (+{len(added)} / -{len(removed)})",
         f"with revenue: {sum(1 for c in nc.values() if c.get('r'))}",
         f"peer candidates (>= $10M): {sum(1 for c in nc.values() if float(c.get('r') or 0) >= MIN_REVENUE)}",
-        f"with peers: {sum(1 for c in nc.values() if c.get('p'))}; icb: {icb}, icb_sector: {icb_sector}, sic: {sic_count}, sic3: {widened}",
+        f"with peers: {sum(1 for c in nc.values() if c.get('p'))}; gics: {gics}, icb: {icb}, icb_sector: {icb_sector}, sic: {sic_count}, sic3: {widened}",
         f"peer lists changed: {peers_changed}",
     ]
 
@@ -421,16 +464,12 @@ def sic_peers_for(
     data: dict[str, Any] | None = None,
     *,
     taxonomy: Mapping[str, us_taxonomy.TaxonomyEntry] | None = None,
+    constituents: Mapping[str, sp1500_map.Constituent] | None = None,
 ) -> dict[str, Any] | None:
     """Peers block for a ticker from the precomputed map, or None."""
     data = load() if data is None else data
     tickers, companies = data.get("tickers") or {}, data.get("companies") or {}
-    symbol = ticker.upper().strip()
-    cik = (
-        tickers.get(symbol)
-        or tickers.get(symbol.replace(".", "-"))
-        or tickers.get(symbol.replace("-", "."))
-    )
+    cik = next((tickers[c] for c in ticker_candidates(ticker) if c in tickers), None)
     co = companies.get(cik or "")
     if not co:
         return None
@@ -448,21 +487,46 @@ def sic_peers_for(
         if c in companies
     ]
     basis = co.get("b") or "sic"
+    constituent: sp1500_map.Constituent | None = None
     entry: us_taxonomy.TaxonomyEntry | None = None
-    if basis in ("icb", "icb_sector"):
+    if basis == "gics":
+        try:
+            cons_map = (
+                sp1500_map.load_constituents() if constituents is None else constituents
+            )
+            constituent = sp1500_map.lookup_constituent(co.get("t") or "", cons_map)
+        except (OSError, ValueError):
+            cons_map = {}
+            constituent = None
+        if constituent is None:
+            basis = "sic"
+    elif basis in ("icb", "icb_sector"):
         try:
             entry = us_taxonomy.lookup_taxonomy(co.get("t") or "", taxonomy)
         except (OSError, ValueError):
             entry = None
         if entry is None:
             basis = "sic"
-    if basis in ("icb", "icb_sector") and entry is not None:
+
+    if basis == "gics" and constituent is not None:
+        sub_industry = constituent.sub_industry or constituent.sector
+        fallback = any(
+            (c_entry := sp1500_map.lookup_constituent(companies[c].get("t") or "", cons_map))
+            is not None
+            and c_entry.sub_industry != constituent.sub_industry
+            for c in co.get("p") or []
+            if c in companies
+        )
+        group = constituent.sector if fallback else sub_industry
+    elif basis in ("icb", "icb_sector") and entry is not None:
         sub_industry = entry.industry
         group = entry.sector if basis == "icb_sector" else entry.industry
         fallback = basis == "icb_sector"
     else:
-        group = desc or (f"SIC {sic}" if sic is not None else "")
-        if basis == "sic3" and sic is not None:
+        if sic is None:
+            return None
+        group = desc or f"SIC {sic}"
+        if basis == "sic3":
             group = f"SIC {int(sic) // 10}x"
         sub_industry = desc or ""
         fallback = basis == "sic3"

@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 import httpx
 
+from app.tickers import ticker_candidates
+
 IndexId = Literal["sp500", "sp400", "sp600"]
 ScreenUniverse = Literal["sp500", "sp1500"]
 UniverseId = Literal["sp1500", "sp500", "sp400", "sp600"]
@@ -162,15 +164,6 @@ def universe_tickers(universe: UniverseId = "sp1500", path: Path | None = None) 
     if target == "sp1500":
         return list(load_constituents(path))
     return index_tickers(target, path=path)
-
-
-def ticker_candidates(ticker: str) -> list[str]:
-    """Return uppercase ticker and its ``.`` <-> ``-`` share-class variant."""
-    symbol = str(ticker).upper().strip()
-    if not symbol:
-        return []
-    alt = symbol.replace(".", "-") if "." in symbol else symbol.replace("-", ".")
-    return [symbol] if alt == symbol else [symbol, alt]
 
 
 def lookup_constituent(
