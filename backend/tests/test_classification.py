@@ -207,6 +207,29 @@ class TestClassify(unittest.TestCase):
         self.assertEqual(block["industry"], body["sicDescription"])
         self.assertIsNone(block["link"])
 
+    def test_classify_falls_back_to_sic_when_taxonomy_unavailable(self):
+        body = {"sic": "7372", "sicDescription": "Prepackaged Software"}
+        with (
+            mock.patch(
+                "app.us_taxonomy.lookup_taxonomy",
+                side_effect=OSError("missing taxonomy"),
+            ),
+            mock.patch("app.edgar.resolve_cik", return_value="1769628"),
+            mock.patch(
+                "app.classification.fetch_sic",
+                return_value={
+                    "sic": 7372,
+                    "sic_description": body["sicDescription"],
+                },
+            ),
+        ):
+            block = classify("CRWV")
+        assert block is not None
+        self.assertEqual(block["scheme"], "sic")
+        self.assertEqual(block["sic"], 7372)
+        self.assertEqual(block["sector"], "Services")
+        self.assertEqual(block["industry"], "Prepackaged Software")
+
 
 class TestAnalyzeClassificationContract(unittest.TestCase):
     def setUp(self):

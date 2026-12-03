@@ -156,3 +156,43 @@ describe("ICB peers (#89)", () => {
     assert.equal(peersReason(icb), null);
   });
 });
+
+describe("GICS peers (#156)", () => {
+  const gics: PeersBlock = {
+    basis: "gics",
+    group: "Transaction & Payment Processing Services",
+    sub_industry: "Transaction & Payment Processing Services",
+    fallback: false,
+    total: 10,
+    peers: [{ ticker: "V", revenue: 35e9, revenue_fy: 2024 }, { ticker: "MA" }],
+  };
+
+  it("labels the same GICS sub-industry", () => {
+    assert.equal(
+      peersHeading(gics),
+      "S&P 1500 peers (Transaction & Payment Processing Services)",
+    );
+    assert.equal(
+      peersNote(gics),
+      "Top 2 of 10 S&P 1500 companies in Transaction & Payment Processing Services (GICS) with annual revenue of at least $10M, ranked by latest revenue and sorted by OE yield.",
+    );
+  });
+
+  it("explains GICS sector widening", () => {
+    const wide: PeersBlock = {
+      ...gics,
+      group: "Financials",
+      sub_industry: "Multi-Sector Holdings",
+      fallback: true,
+      total: 8,
+    };
+    assert.equal(
+      peersHeading(wide),
+      "S&P 1500 peers (Financials sector, widened from Multi-Sector Holdings)",
+    );
+    assert.equal(
+      peersNote(wide),
+      "Fewer than 5 peers in Multi-Sector Holdings cleared $10M revenue; widened to 2 of 8 S&P 1500 companies in Financials (GICS), sorted by OE yield.",
+    );
+  });
+});

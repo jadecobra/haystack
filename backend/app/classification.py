@@ -265,7 +265,10 @@ def classify(ticker: str, cik: str | None = None) -> dict[str, Any] | None:
                     "link": None,
                 }
 
-        taxonomy_entry = us_taxonomy.lookup_taxonomy(ticker)
+        try:
+            taxonomy_entry = us_taxonomy.lookup_taxonomy(ticker)
+        except (OSError, ValueError):
+            taxonomy_entry = None
         if taxonomy_entry is not None:
             return {
                 "scheme": "icb",
