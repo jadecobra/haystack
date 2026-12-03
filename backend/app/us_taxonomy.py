@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 
+from app.tickers import ticker_candidates
+
 
 @dataclass(frozen=True)
 class TaxonomyEntry:
@@ -41,7 +43,6 @@ DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "us_taxonomy.json"
 SCREENER_URL = "https://api.nasdaq.com/api/screener/stocks?download=true"
 MIN_ROWS = 5000
 
-_SEPARATORS = (".", "-", "/")
 _NASDAQ_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -74,24 +75,6 @@ def clear_cache() -> None:
     global _entries_mem
     with _lock:
         _entries_mem = None
-
-
-def ticker_candidates(ticker: str) -> list[str]:
-    """Return uppercase ticker and deduplicated ``.``/``-``/``/`` share-class variants."""
-    symbol = str(ticker).upper().strip()
-    if not symbol:
-        return []
-    candidates = [symbol]
-    for sep in _SEPARATORS:
-        if sep not in symbol:
-            continue
-        for alt_sep in _SEPARATORS:
-            if alt_sep == sep:
-                continue
-            alt = symbol.replace(sep, alt_sep)
-            if alt not in candidates:
-                candidates.append(alt)
-    return candidates
 
 
 def _parse_entry(raw_ticker: object, entry: object) -> TaxonomyEntry:

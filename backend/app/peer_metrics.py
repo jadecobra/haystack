@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from app import sic_peers
+from app.tickers import ticker_candidates
 
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "peer_metrics.json"
 # Flush the on-disk checkpoint (and, on Actions, the runner cache) this often
@@ -386,12 +387,7 @@ def _metrics_by_ticker(metrics: dict[str, Any] | None) -> dict[str, dict[str, An
 def _company_name(ticker: str, sic_data: dict[str, Any]) -> str | None:
     tickers = sic_data.get("tickers") or {}
     companies = sic_data.get("companies") or {}
-    symbol = ticker.upper().strip()
-    cik = (
-        tickers.get(symbol)
-        or tickers.get(symbol.replace(".", "-"))
-        or tickers.get(symbol.replace("-", "."))
-    )
+    cik = next((tickers[c] for c in ticker_candidates(ticker) if c in tickers), None)
     co = companies.get(cik or "") if cik else None
     if isinstance(co, dict):
         n = co.get("n")

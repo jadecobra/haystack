@@ -177,22 +177,26 @@ def _load_ticker_map() -> dict[str, str]:
 
 
 def resolve_cik(ticker: str) -> str:
-    ticker = ticker.upper().strip()
+    from app.tickers import ticker_candidates
+
+    candidates = ticker_candidates(ticker)
+    symbol = candidates[0] if candidates else ""
     mapping = _load_ticker_map()
-    if ticker in mapping:
-        return _normalize_cik(mapping[ticker])
+    for candidate in candidates:
+        if candidate in mapping:
+            return _normalize_cik(mapping[candidate])
     # Optional edgartools fallback
     _ensure_identity()
     try:
         from edgar import Company
 
-        co = Company(ticker)
+        co = Company(symbol)
         cik = getattr(co, "cik", None) or getattr(co, "CIK", None)
         if cik is not None:
             return _normalize_cik(cik)
     except Exception as exc:
-        raise ValueError(f"unknown ticker / no CIK for {ticker}") from exc
-    raise ValueError(f"unknown ticker / no CIK for {ticker}")
+        raise ValueError(f"unknown ticker / no CIK for {symbol}") from exc
+    raise ValueError(f"unknown ticker / no CIK for {symbol}")
 
 
 def _cache_path(cik: str) -> Path:
