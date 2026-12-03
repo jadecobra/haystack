@@ -412,6 +412,84 @@ class GicsAndNullSicTests(unittest.TestCase):
                 mismatches.append((ticker, cls["scheme"], peers["basis"]))
         self.assertEqual(mismatches, [])
 
+    def test_build_prefers_sp1500_ticker_over_earlier_preferred_ticker_for_same_cik(self):
+        from app import sp1500_map
+
+        cons = {
+            "TDS": sp1500_map.Constituent(
+                "TDS",
+                "sp600",
+                "Communication Services",
+                "Integrated Telecommunication Services",
+            ),
+            "VZ": sp1500_map.Constituent(
+                "VZ",
+                "sp500",
+                "Communication Services",
+                "Integrated Telecommunication Services",
+            ),
+        }
+        tax = {
+            "ICBCO": _entry("ICBCO", "Technology", "Software"),
+        }
+        tickers_payload = {
+            "fields": ["cik", "name", "ticker", "exchange"],
+            "data": [
+                [1051512, "TELEPHONE & DATA SYSTEMS INC /DE/", "TDSPRV", "NYSE"],
+                [1051512, "TELEPHONE & DATA SYSTEMS INC /DE/", "TDS", "NYSE"],
+                [732712, "VERIZON COMMUNICATIONS INC", "VZ", "NYSE"],
+                [9999999, "ICB CORP", "ICBCOW", "NASDAQ"],
+                [9999999, "ICB CORP", "ICBCO", "NASDAQ"],
+            ],
+        }
+        submissions = {
+            1051512: {"sic": "4813", "sicDescription": "TELEPHONE COMMUNICATIONS"},
+            732712: {"sic": "4813", "sicDescription": "TELEPHONE COMMUNICATIONS"},
+            9999999: {"sic": "7372", "sicDescription": "PREPACKAGED SOFTWARE"},
+        }
+        frames = {
+            2025: {
+                "Revenues": [
+                    {"cik": 1051512, "val": 1_228_207_000, "end": "2025-12-31"},
+                    {"cik": 732712, "val": 138_191_000_000, "end": "2025-12-31"},
+                    {"cik": 9999999, "val": 50_000_000, "end": "2025-12-31"},
+                ]
+            }
+        }
+
+        def fake_fetch(url: str):
+            if url == sic_peers.TICKERS_URL:
+                return tickers_payload
+            if "frames/" in url:
+                for y, tags in frames.items():
+                    for tag, rows in tags.items():
+                        if url == sic_peers.FRAMES_URL.format(tag=tag, year=y):
+                            return {"data": rows}
+                return {"data": []}
+            for cik, payload in submissions.items():
+                if f"CIK{cik:010d}.json" in url:
+                    return payload
+            raise AssertionError(f"unexpected url {url}")
+
+        built = sic_peers.build(
+            fetch_json=fake_fetch,
+            years=(2025,),
+            taxonomy=tax,
+            constituents=cons,
+        )
+        self.assertEqual(built["companies"]["1051512"]["t"], "TDS")
+        self.assertEqual(built["companies"]["1051512"]["b"], "gics")
+        self.assertEqual(built["companies"]["9999999"]["t"], "ICBCO")
+        self.assertEqual(built["tickers"]["TDSPRV"], "1051512")
+        self.assertEqual(built["tickers"]["TDS"], "1051512")
+
+        block = sic_peers.sic_peers_for(
+            "TDS", built, taxonomy=tax, constituents=cons
+        )
+        self.assertIsNotNone(block)
+        self.assertEqual(block["basis"], "gics")
+        self.assertEqual([p["ticker"] for p in block["peers"]], ["VZ"])
+
 
 class SecDiskCacheTests(unittest.TestCase):
     def test_submissions_and_frames_round_trip_without_a_second_fetch(self):

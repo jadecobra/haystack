@@ -167,6 +167,29 @@ def _pick_peers(
     return group[:MAX_PEERS], basis
 
 
+def _load_constituents(
+    constituents: Mapping[str, sp1500_map.Constituent] | None = None,
+) -> Mapping[str, sp1500_map.Constituent]:
+    if constituents is not None:
+        return constituents
+    try:
+        return sp1500_map.load_constituents()
+    except (OSError, ValueError):
+        return {}
+
+
+def _ticker_rank(
+    ticker: str,
+    constituents: Mapping[str, sp1500_map.Constituent],
+    taxonomy: Mapping[str, us_taxonomy.TaxonomyEntry] | None,
+) -> int:
+    if sp1500_map.lookup_constituent(ticker, constituents) is not None:
+        return 0
+    if taxonomy is not None and us_taxonomy.lookup_taxonomy(ticker, taxonomy) is not None:
+        return 1
+    return 2
+
+
 def rank_peers(
     companies: dict[str, dict[str, Any]],
     *,
@@ -174,13 +197,7 @@ def rank_peers(
     constituents: Mapping[str, sp1500_map.Constituent] | None = None,
 ) -> None:
     """Fill ``p`` (peer CIKs), ``b`` (basis) and ``why`` on each company in place."""
-    if constituents is None:
-        try:
-            constituents_map: Mapping[str, sp1500_map.Constituent] = sp1500_map.load_constituents()
-        except (OSError, ValueError):
-            constituents_map = {}
-    else:
-        constituents_map = constituents
+    constituents_map = _load_constituents(constituents)
 
     constituents_by_cik: dict[str, sp1500_map.Constituent] = {}
     for cik, co in companies.items():
@@ -282,15 +299,36 @@ def rank_peers(
         co["p"], co["b"] = picked
 
 
+def _canonicalize_company_tickers(
+    companies: dict[str, dict[str, Any]],
+    tickers: Mapping[str, str],
+    constituents: Mapping[str, sp1500_map.Constituent],
+    taxonomy: Mapping[str, us_taxonomy.TaxonomyEntry] | None,
+) -> None:
+    """Prefer S&P 1500, then US taxonomy, over non-constituent share-class tickers."""
+    for ticker, cik in tickers.items():
+        co = companies.get(cik)
+        if co is None:
+            continue
+        cur = co.get("t") or ""
+        if _ticker_rank(ticker, constituents, taxonomy) < _ticker_rank(
+            cur, constituents, taxonomy
+        ):
+            co["t"] = ticker
+
+
 def build(
     *,
     fetch_json: Any,
     years: tuple[int, ...] | None = None,
     log: Any = None,
     taxonomy: Mapping[str, us_taxonomy.TaxonomyEntry] | None = None,
+    constituents: Mapping[str, sp1500_map.Constituent] | None = None,
 ) -> dict[str, Any]:
     today = dt.date.today()
     years = years or (today.year, today.year - 1, today.year - 2)
+    cons = _load_constituents(constituents)
+    tax = us_taxonomy.load_taxonomy() if taxonomy is None else taxonomy
     tick = fetch_json(TICKERS_URL)
     fields = tick["fields"]
     i_cik, i_name, i_t = (
@@ -305,7 +343,11 @@ def build(
         if not ticker:
             continue
         tickers.setdefault(ticker, cik)
-        companies.setdefault(cik, {"t": ticker, "n": row[i_name]})
+        existing = companies.get(cik)
+        if existing is None:
+            companies[cik] = {"t": ticker, "n": row[i_name]}
+        elif _ticker_rank(ticker, cons, tax) < _ticker_rank(existing["t"], cons, tax):
+            existing["t"] = ticker
     frames: dict[int, dict[str, list[dict[str, Any]]]] = {}
     for year in years:
         for tag in REVENUE_TAGS:
@@ -333,8 +375,7 @@ def build(
                 sics[str(sic)] = desc
         if log and n % 500 == 0:
             log(f"sic {n}/{len(companies)}")
-    tax = us_taxonomy.load_taxonomy() if taxonomy is None else taxonomy
-    rank_peers(companies, taxonomy=tax)
+    rank_peers(companies, taxonomy=tax, constituents=cons)
     return {
         "note": _PEER_MAP_NOTE,
         "generated": today.isoformat(),
@@ -393,7 +434,10 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(old, dict) or not isinstance(old.get("companies"), dict):
             raise SystemExit(f"refusing to rerank: missing or invalid map at {args.path}")
         new = copy.deepcopy(old)
-        rank_peers(new["companies"], taxonomy=us_taxonomy.load_taxonomy())
+        cons = _load_constituents()
+        tax = us_taxonomy.load_taxonomy()
+        _canonicalize_company_tickers(new["companies"], new.get("tickers") or {}, cons, tax)
+        rank_peers(new["companies"], taxonomy=tax, constituents=cons)
         new["generated"] = dt.date.today().isoformat()
         new["note"] = _PEER_MAP_NOTE
     else:
@@ -494,7 +538,9 @@ def sic_peers_for(
             cons_map = (
                 sp1500_map.load_constituents() if constituents is None else constituents
             )
-            constituent = sp1500_map.lookup_constituent(co.get("t") or "", cons_map)
+            constituent = sp1500_map.lookup_constituent(
+                co.get("t") or "", cons_map
+            ) or sp1500_map.lookup_constituent(ticker, cons_map)
         except (OSError, ValueError):
             cons_map = {}
             constituent = None
@@ -502,7 +548,9 @@ def sic_peers_for(
             basis = "sic"
     elif basis in ("icb", "icb_sector"):
         try:
-            entry = us_taxonomy.lookup_taxonomy(co.get("t") or "", taxonomy)
+            entry = us_taxonomy.lookup_taxonomy(
+                co.get("t") or "", taxonomy
+            ) or us_taxonomy.lookup_taxonomy(ticker, taxonomy)
         except (OSError, ValueError):
             entry = None
         if entry is None:
