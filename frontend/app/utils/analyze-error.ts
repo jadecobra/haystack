@@ -2,8 +2,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const NO_ANNUAL_10K =
+  /no annual 10-k facts|no annual us-gaap facts|no company \/ no annual facts|no annual facts|missing us-gaap facts/i;
 const UNKNOWN_TICKER =
-  /unknown ticker|no cik|company not found|no companyfacts|no company \/ no annual facts|no annual us-gaap facts|unsupported ticker|not a filer|etf/i;
+  /unknown ticker|no cik|company not found|no companyfacts|unsupported ticker|not a filer|etf/i;
 const HTTP_NOT_FOUND = /\b404\b|not found/i;
 const SEC_HOST = /sec\.gov|companyfacts|data\.sec\.gov/i;
 const TIMEOUT =
@@ -104,6 +106,10 @@ export function analyzeErrorMessage(args: {
     return ANALYZE_TIMEOUT_MESSAGE;
   }
 
+  if (detail && NO_ANNUAL_10K.test(detail)) {
+    return `Annual 10-K data is not available for ${ticker}.`;
+  }
+
   if (
     (detail && UNKNOWN_TICKER.test(detail)) ||
     (detail && HTTP_NOT_FOUND.test(detail) && SEC_HOST.test(detail)) ||
@@ -114,6 +120,9 @@ export function analyzeErrorMessage(args: {
 
   if (detail) {
     const cleaned = stripTips(detail);
+    if (NO_ANNUAL_10K.test(cleaned)) {
+      return `Annual 10-K data is not available for ${ticker}.`;
+    }
     if (UNKNOWN_TICKER.test(cleaned) || SEC_HOST.test(cleaned)) {
       return `We couldn’t find that ticker (${ticker}). Check the symbol and try again.`;
     }

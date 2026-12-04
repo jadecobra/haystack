@@ -174,6 +174,50 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("detail", response.json())
 
+    def test_analyze_unknown_ticker_detail(self):
+        with (
+            mock.patch.dict(os.environ, {"HAYSTACK_PREFER_FIXTURE": ""}, clear=False),
+            mock.patch(
+                "app.edgar.resolve_cik",
+                side_effect=ValueError("unknown ticker / no CIK for ZZZZQ"),
+            ),
+        ):
+            response = self.client.get("/analyze/ZZZZQ")
+        self.assertEqual(response.status_code, 400)
+        detail = response.json()["detail"].lower()
+        self.assertIn("unknown ticker", detail)
+        self.assertNotIn("no annual 10-k facts", detail)
+
+    def test_analyze_known_ticker_no_annual_10k_detail(self):
+        empty_facts = {"cik": 1234567, "entityName": "No 10-K Corp", "facts": {"us-gaap": {}}}
+        with (
+            mock.patch.dict(os.environ, {"HAYSTACK_PREFER_FIXTURE": ""}, clear=False),
+            mock.patch("app.edgar.resolve_cik", return_value="1234567"),
+            mock.patch("app.edgar.fetch_companyfacts", return_value=empty_facts),
+            mock.patch("app.edgar.predecessor_ciks", return_value=[]),
+            mock.patch("app.share_classes.apply"),
+        ):
+            response = self.client.get("/analyze/NO10K")
+        self.assertEqual(response.status_code, 400)
+        detail = response.json()["detail"].lower()
+        self.assertIn("ticker found, no annual 10-k facts", detail)
+        self.assertNotIn("unknown ticker", detail)
+
+    def test_analyze_known_ticker_missing_companyfacts_detail(self):
+        with (
+            mock.patch.dict(os.environ, {"HAYSTACK_PREFER_FIXTURE": ""}, clear=False),
+            mock.patch("app.edgar.resolve_cik", return_value="1234567"),
+            mock.patch(
+                "app.edgar.fetch_companyfacts",
+                side_effect=ValueError("unknown ticker / no companyfacts"),
+            ),
+        ):
+            response = self.client.get("/analyze/NO10K")
+        self.assertEqual(response.status_code, 400)
+        detail = response.json()["detail"].lower()
+        self.assertIn("ticker found, no annual 10-k facts", detail)
+        self.assertNotIn("unknown ticker", detail)
+
     def test_analyze_fixture_query(self):
         fake = {
             "ticker": "AAPL",

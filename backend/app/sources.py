@@ -157,7 +157,7 @@ def analyze(
     facts_ms = _ms(t_facts)
 
     if not years:
-        raise ValueError(f"no company / no annual facts for {ticker}")
+        raise ValueError(f"ticker found, no annual 10-K facts for {ticker}")
 
     t_metrics = time.perf_counter()
     try:

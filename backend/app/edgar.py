@@ -2572,7 +2572,12 @@ def statements_for_ticker(
     Optional ``meta`` is forwarded to ``fetch_companyfacts`` for cache_source.
     """
     cik = resolve_cik(ticker)
-    payload = fetch_companyfacts(cik, meta=meta)
+    try:
+        payload = fetch_companyfacts(cik, meta=meta)
+    except ValueError as exc:
+        if "no companyfacts" in str(exc).lower():
+            raise ValueError(f"ticker found, no annual 10-K facts for {ticker}") from exc
+        raise
     for pred in predecessor_ciks(cik):
         try:
             payload = merge_predecessor_facts(payload, fetch_companyfacts(pred))
@@ -2580,16 +2585,21 @@ def statements_for_ticker(
             continue
     from app.classification import is_financial_company
 
-    years, statements = map_companyfacts_to_statements(
-        payload, financial=is_financial_company(ticker)
-    )
+    try:
+        years, statements = map_companyfacts_to_statements(
+            payload, financial=is_financial_company(ticker)
+        )
+    except ValueError as exc:
+        if "missing us-gaap facts" in str(exc).lower():
+            raise ValueError(f"ticker found, no annual 10-K facts for {ticker}") from exc
+        raise
     # Multi-class issuers (#53): traded-class equivalent shares from each
     # 10-K's per-class XBRL facts, only where companyfacts has none.
     from app import share_classes
 
     share_classes.apply(cik, statements)
     if not years:
-        raise ValueError(f"unknown ticker / no annual us-gaap facts for {ticker}")
+        raise ValueError(f"ticker found, no annual 10-K facts for {ticker}")
     from app import quote
 
     apply_market_splits(
