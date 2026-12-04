@@ -1097,6 +1097,8 @@ def _split_adjusted_shares_for_tag(
     entries: list[dict[str, Any]],
     *,
     basis_dates: dict[int, date] | None = None,
+    comparative_out: dict[int, float] | None = None,
+    comparative_basis_dates: dict[int, date] | None = None,
 ) -> dict[int, float]:
     """Split-adjust one share tag's annual series (steps a, b, c, e for a single tag)."""
     annual: list[dict[str, Any]] = []
@@ -1138,7 +1140,13 @@ def _split_adjusted_shares_for_tag(
 
     out: dict[int, float] = {}
 
-    def _record(target_year: int, chosen: dict[str, Any]) -> None:
+    def _record(
+        target_year: int,
+        chosen: dict[str, Any],
+        *,
+        target_out: dict[int, float] = out,
+        target_basis: dict[int, date] | None = basis_dates,
+    ) -> None:
         rows = by_period.get(_period_key(chosen)) or []
         kept = _scale_kept_chain(rows)
         if not kept:
@@ -1155,12 +1163,12 @@ def _split_adjusted_shares_for_tag(
                 applied_his.append(jump.hi)
         adjusted = latest_val * factor
         if adjusted > 0:
-            out[target_year] = adjusted
-            if basis_dates is not None:
+            target_out[target_year] = adjusted
+            if target_basis is not None:
                 basis_str = max([latest_filed, *applied_his])
                 parsed = _parse_iso_date(basis_str)
                 if parsed is not None:
-                    basis_dates[target_year] = parsed
+                    target_basis[target_year] = parsed
 
     for year, candidates in by_fy.items():
         anchor, _anchor_days = _anchor_end_for_year(entries, year)
@@ -1196,6 +1204,31 @@ def _split_adjusted_shares_for_tag(
                     released[label] = (filed, end_text, entry)
         for label, (_filed, _end_text, chosen) in released.items():
             _record(label, chosen)
+    if comparative_out is not None:
+        comparatives: dict[int, list[tuple[int, str, str, dict[str, Any]]]] = defaultdict(list)
+        for entry in annual:
+            fy = int(entry["fy"])
+            end_date = _parse_iso_date(entry.get("end"))
+            if end_date is None:
+                continue
+            label = fiscal_year_label(end_date)
+            if label >= fy:
+                continue
+            filed = str(entry.get("filed") or "")
+            end = str(entry.get("end") or "")
+            comparatives[label].append((fy, filed, end, entry))
+        for label, items in comparatives.items():
+            if label in out:
+                continue
+            next_fy = min(t[0] for t in items)
+            next_items = [t for t in items if t[0] == next_fy]
+            next_items.sort(key=lambda t: (t[1], t[2]), reverse=True)
+            _record(
+                label,
+                next_items[0][3],
+                target_out=comparative_out,
+                target_basis=comparative_basis_dates,
+            )
     return out
 
 
@@ -1433,18 +1466,37 @@ def split_adjusted_shares(
        years stay on the ladder (ARES 2024 stays CommonStockSharesOutstanding).
     """
     out: dict[int, float] = {}
+    comparative_out: dict[int, float] = {}
+    comparative_basis: dict[int, date] = {}
     for tag in TAG_PREFS["shares"]:
         node = us_gaap.get(tag)
         if not isinstance(node, dict):
             continue
         entries = _unit_entries(node, prefer_shares=True)
         tag_basis: dict[int, date] = {}
-        series = _split_adjusted_shares_for_tag(entries, basis_dates=tag_basis)
+        tag_comp: dict[int, float] = {}
+        tag_comp_basis: dict[int, date] = {}
+        series = _split_adjusted_shares_for_tag(
+            entries,
+            basis_dates=tag_basis,
+            comparative_out=tag_comp,
+            comparative_basis_dates=tag_comp_basis,
+        )
         for year, val in series.items():
             if year not in out and val > 0:
                 out[year] = val
                 if basis_dates is not None and year in tag_basis:
                     basis_dates[year] = tag_basis[year]
+        for year, val in tag_comp.items():
+            if year not in comparative_out and val > 0:
+                comparative_out[year] = val
+                if year in tag_comp_basis:
+                    comparative_basis[year] = tag_comp_basis[year]
+    for year, val in comparative_out.items():
+        if year not in out and val > 0:
+            out[year] = val
+            if basis_dates is not None and year in comparative_basis:
+                basis_dates[year] = comparative_basis[year]
     continuation = _continuation_share_series(us_gaap)
     if continuation is not None:
         cont_tag, cont_series = continuation

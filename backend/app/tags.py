@@ -98,6 +98,8 @@ TAG_PREFS: dict[str, list[str]] = {
         "WeightedAverageNumberOfDilutedSharesOutstanding",
         "WeightedAverageNumberOfSharesOutstandingBasic",
         "CommonStockSharesOutstanding",
+        "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+        "WeightedAverageLimitedPartnershipUnitsOutstanding",
     ],
     "dividends": [
         "PaymentsOfDividends",
