@@ -664,6 +664,240 @@
     "period_end": "2026-09-30"
    }
   },
+  "1609711": {
+   "0001609711-16-000048": {
+    "basic": {
+     "": 58676000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 67906317.0,
+     "us-gaap:CommonClassBMember": 89833354.0
+    },
+    "cover_date": "2016-02-26",
+    "diluted": {
+     "": 58676000.0
+    },
+    "eps_basic": {},
+    "eps_diluted": {},
+    "form": "10-K",
+    "instance": "gddy-20151231.xml",
+    "period_end": "2015-12-31"
+   },
+   "0001609711-17-000042": {
+    "basic": {
+     "": 79835000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 89672472.0,
+     "us-gaap:CommonClassBMember": 78409899.0
+    },
+    "cover_date": "2017-02-24",
+    "diluted": {
+     "": 79835000.0
+    },
+    "eps_basic": {},
+    "eps_diluted": {},
+    "form": "10-K",
+    "instance": "gddy-20161231.xml",
+    "period_end": "2016-12-31"
+   },
+   "0001609711-18-000035": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 108779000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 133934978.0,
+     "us-gaap:CommonClassBMember": 33999841.0
+    },
+    "cover_date": "2018-02-23",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 177054000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 1.25
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 0.79
+    },
+    "form": "10-K",
+    "instance": "gddy-20171231.xml",
+    "period_end": "2017-12-31"
+   },
+   "0001609711-19-000012": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 155234000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 169173941.0,
+     "us-gaap:CommonClassBMember": 6182297.0
+    },
+    "cover_date": "2019-02-15",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 181353000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 0.5
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 0.45
+    },
+    "form": "10-K",
+    "instance": "gddy-20181231.xml",
+    "period_end": "2018-12-31"
+   },
+   "0001609711-20-000022": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 173431000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 173549763.0,
+     "us-gaap:CommonClassBMember": 1347434.0
+    },
+    "cover_date": "2020-02-14",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 181721000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 0.79
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 0.76
+    },
+    "form": "10-K",
+    "instance": "gddy-20191231_htm.xml",
+    "period_end": "2019-12-31"
+   },
+   "0001609711-21-000017": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 168636000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 169576674.0,
+     "us-gaap:CommonClassBMember": 499962.0
+    },
+    "cover_date": "2021-02-12",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 168636000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": -2.94
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": -2.94
+    },
+    "form": "10-K",
+    "instance": "gddy-20201231_htm.xml",
+    "period_end": "2020-12-31"
+   },
+   "0001609711-22-000024": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 167906000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 167175106.0,
+     "us-gaap:CommonClassBMember": 312223.0
+    },
+    "cover_date": "2022-02-11",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 171105000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 1.44
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 1.42
+    },
+    "form": "10-K",
+    "instance": "gddy-20211231_htm.xml",
+    "period_end": "2021-12-31"
+   },
+   "0001609711-23-000031": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 158788000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 153525967.0,
+     "us-gaap:CommonClassBMember": 307223.0
+    },
+    "cover_date": "2023-02-10",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 161457000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 2.22
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 2.19
+    },
+    "form": "10-K",
+    "instance": "gddy-20221231_htm.xml",
+    "period_end": "2022-12-31"
+   },
+   "0001609711-24-000022": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 148296000.0
+    },
+    "cover": {
+     "us-gaap:CommonClassAMember": 142478402.0,
+     "us-gaap:CommonClassBMember": 25.0
+    },
+    "cover_date": "2024-02-23",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 151452000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 9.27
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 9.08
+    },
+    "form": "10-K",
+    "instance": "gddy-20231231_htm.xml",
+    "period_end": "2023-12-31"
+   },
+   "0001609711-25-000023": {
+    "basic": {
+     "us-gaap:CommonClassAMember": 141250000.0
+    },
+    "cover": {
+     "": 141355906.0
+    },
+    "cover_date": "2025-02-14",
+    "diluted": {
+     "us-gaap:CommonClassAMember": 145287000.0
+    },
+    "eps_basic": {
+     "us-gaap:CommonClassAMember": 6.63
+    },
+    "eps_diluted": {
+     "us-gaap:CommonClassAMember": 6.45
+    },
+    "form": "10-K",
+    "instance": "gddy-20241231_htm.xml",
+    "period_end": "2024-12-31"
+   },
+   "0001609711-26-000010": {
+    "basic": {
+     "": 138100000.0
+    },
+    "cover": {
+     "": 133354117.0
+    },
+    "cover_date": "2026-02-20",
+    "diluted": {
+     "": 140621000.0
+    },
+    "eps_basic": {
+     "": 6.34
+    },
+    "eps_diluted": {
+     "": 6.22
+    },
+    "form": "10-K",
+    "instance": "gddy-20251231_htm.xml",
+    "period_end": "2025-12-31"
+   }
+  },
   "16918": {
    "0000016918-15-000016": {
     "basic": {

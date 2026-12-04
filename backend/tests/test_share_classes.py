@@ -83,6 +83,28 @@ class TestGoldensFromSeed(unittest.TestCase):
             shares, how, _ = share_classes.shares_by_year(cik)[year]
             self.assertGreater(shares or 0, 0, (cik, how))
 
+    def test_gddy_2019_2024_matches_10k(self):
+        by_year = share_classes.shares_by_year("1609711")
+        expected = {
+            2019: (181_721_000.0, "0001609711-20-000022"),
+            2020: (168_636_000.0, "0001609711-21-000017"),
+            2021: (171_105_000.0, "0001609711-22-000024"),
+            2022: (161_457_000.0, "0001609711-23-000031"),
+            2023: (151_452_000.0, "0001609711-24-000022"),
+            2024: (145_287_000.0, "0001609711-25-000023"),
+        }
+        for year, (exp_shares, exp_accn) in expected.items():
+            shares, how, accn = by_year[year]
+            self.assertEqual(accn, exp_accn)
+            self.assertEqual(shares, exp_shares)
+            self.assertIn("diluted traded class", how)
+        st = {y: {"shares": None} for y in range(2019, 2025)}
+        st[2025] = {"shares": 140_621_000.0}
+        share_classes.apply("1609711", st)
+        for year, (exp_shares, _exp_accn) in expected.items():
+            self.assertEqual(st[year]["shares"], exp_shares)
+        self.assertEqual(st[2025]["shares"], 140_621_000.0)
+
     def test_apply_fills_only_missing_years(self):
         st = {2025: {"shares": None}, 2024: {"shares": 123.0}}
         share_classes.apply("1403161", st)

@@ -91,6 +91,20 @@
       },
       "diluted_includes_other_classes": false,
       "diluted_evidence": "Class A diluted weighted-average shares exclude the paired Class B/LLC units (noncontrolling interest), so those are added at 1:1 using the per-class basic count when tagged, else the cover count. Class B was fully exchanged by 2023 (10-K 0001701605-24-000033 basic Class B 0)."
+    },
+    "1609711": {
+      "ticker": "GDDY",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "10-K 0001609711-23-000031, Stockholders' Equity and Consolidated Statements of Operations: 'Shares of Class A common stock have both economic and voting rights. Shares of Class B common stock have no economic rights, but do have voting rights.' Net income attributable to GoDaddy Inc. excludes noncontrolling interests, and Class A diluted weighted-average shares (161,457 thousand for 2022; 151,452 thousand for 2023; 145,287 thousand for 2024) match the undimensioned FY2025 10-K comparatives."
     }
   }
 }
