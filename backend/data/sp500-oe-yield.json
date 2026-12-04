@@ -15,7 +15,7 @@
       "index": "sp500"
     }
   ],
-  "built_at": "2026-12-03T21:30:47+00:00",
+  "built_at": "2026-12-04T11:03:44+00:00",
   "price_as_of": "2026-12-03",
   "stale": false,
   "error": null,
@@ -3413,7 +3413,7 @@
     },
     {
       "ticker": "TSN",
-      "name": "TYSON FOODS, INC.",
+      "name": "Tyson Foods, Inc.",
       "oe_yield": 0.05630925159665758,
       "oe_per_share": 3.540162647881862,
       "oe_note": null,

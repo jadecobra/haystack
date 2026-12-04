@@ -70,7 +70,7 @@
       "index": "sp600"
     }
   ],
-  "built_at": "2026-12-03T21:30:47+00:00",
+  "built_at": "2026-12-04T11:03:44+00:00",
   "price_as_of": "2026-12-03",
   "stale": false,
   "error": null,
@@ -7874,7 +7874,7 @@
       "index": "sp600",
       "sector": "Health Care",
       "sub_industry": "Pharmaceuticals",
-      "sic": 2834
+      "sic": null
     },
     {
       "ticker": "AX",
@@ -8928,7 +8928,7 @@
     },
     {
       "ticker": "DKS",
-      "name": "DICK'S Sporting Goods, Inc.",
+      "name": "DICK\u2019S SPORTING GOODS,\u00a0INC.",
       "oe_yield": 0.07311211678439031,
       "oe_per_share": 10.811819830075638,
       "oe_note": null,
@@ -14208,7 +14208,7 @@
     },
     {
       "ticker": "TSN",
-      "name": "TYSON FOODS, INC.",
+      "name": "Tyson Foods, Inc.",
       "oe_yield": 0.05630925159665758,
       "oe_per_share": 3.540162647881862,
       "oe_note": null,
@@ -15374,7 +15374,7 @@
       "index": "sp400",
       "sector": "Utilities",
       "sub_industry": "Multi-Utilities",
-      "sic": null
+      "sic": 4911
     },
     {
       "ticker": "CVX",
@@ -17834,7 +17834,7 @@
       "index": "sp400",
       "sector": "Financials",
       "sub_industry": "Regional Banks",
-      "sic": 6022
+      "sic": null
     },
     {
       "ticker": "MLI",
@@ -21314,7 +21314,7 @@
       "index": "sp600",
       "sector": "Information Technology",
       "sub_industry": "Application Software",
-      "sic": 7374
+      "sic": null
     },
     {
       "ticker": "MKTX",
@@ -35234,7 +35234,7 @@
       "index": "sp600",
       "sector": "Health Care",
       "sub_industry": "Health Care Equipment",
-      "sic": 3845
+      "sic": null
     },
     {
       "ticker": "COST",
@@ -35414,7 +35414,7 @@
       "index": "sp600",
       "sector": "Industrials",
       "sub_industry": "Construction & Engineering",
-      "sic": 3440
+      "sic": null
     },
     {
       "ticker": "SPXC",
@@ -40574,7 +40574,7 @@
       "index": "sp600",
       "sector": "Real Estate",
       "sub_industry": "Diversified REITs",
-      "sic": 6798
+      "sic": null
     },
     {
       "ticker": "SLAB",
@@ -41684,7 +41684,7 @@
       "index": "sp600",
       "sector": "Health Care",
       "sub_industry": "Pharmaceuticals",
-      "sic": 2834
+      "sic": null
     },
     {
       "ticker": "GKOS",
