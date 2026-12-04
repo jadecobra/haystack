@@ -1700,3 +1700,151 @@ class TestShareUnitScale(unittest.TestCase):
             [_cover("a1", "2023-01-31", 1_400_000_000, 2022), _cover("a2", "2024-01-31", 1_390_000_000, 2023)],
         )
         self.assertEqual(self._vals(payload), [1_600_000, 1_580_000])
+
+
+class TestMissingShareTagsAndComparatives(unittest.TestCase):
+    """Issues #234 and #235: missing share tags and later-10-K comparative backfill."""
+
+    def test_pm_fy2015_2016_singular_basic_and_diluted_tag(self):
+        payload = {
+            "facts": {
+                "us-gaap": {
+                    "WeightedAverageNumberOfDilutedSharesOutstanding": {
+                        "units": {
+                            "shares": [
+                                _share_fact("0001413329-18-000014", "2017-01-01", "2017-12-31", 1_551_000_000, 2017, "2018-02-16"),
+                            ]
+                        }
+                    },
+                    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted": {
+                        "units": {
+                            "shares": [
+                                _share_fact("0001413329-16-000076", "2015-01-01", "2015-12-31", 1_549_000_000, 2015, "2016-02-17"),
+                                _share_fact("0001413329-17-000014", "2015-01-01", "2015-12-31", 1_549_000_000, 2016, "2017-02-14"),
+                                _share_fact("0001413329-17-000014", "2016-01-01", "2016-12-31", 1_551_000_000, 2016, "2017-02-14"),
+                            ]
+                        }
+                    },
+                }
+            }
+        }
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2015]["shares"], 1_549_000_000)
+        self.assertEqual(statements[2016]["shares"], 1_551_000_000)
+        self.assertEqual(statements[2017]["shares"], 1_551_000_000)
+
+    def test_wday_fy2015_2021_singular_basic_and_diluted_tag(self):
+        wday_years = [
+            (2015, "2014-02-01", "2015-01-31", 183_702_000, "0001327811-15-000006", "2015-03-25"),
+            (2016, "2015-02-01", "2016-01-31", 190_016_000, "0001327811-16-000032", "2016-03-22"),
+            (2017, "2016-02-01", "2017-01-31", 198_214_000, "0001327811-17-000010", "2017-03-20"),
+            (2018, "2017-02-01", "2018-01-31", 207_774_000, "0001327811-18-000014", "2018-03-14"),
+            (2019, "2018-02-01", "2019-01-31", 216_789_000, "0001327811-19-000015", "2019-03-18"),
+            (2020, "2019-02-01", "2020-01-31", 227_185_000, "0001327811-20-000016", "2020-03-03"),
+            (2021, "2020-02-01", "2021-01-31", 237_019_000, "0001327811-21-000018", "2021-03-02"),
+        ]
+        payload = {
+            "facts": {
+                "us-gaap": {
+                    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted": {
+                        "units": {
+                            "shares": [
+                                _share_fact(accn, start, end, val, fy - 1, filed)
+                                for fy, start, end, val, accn, filed in wday_years
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+        _years, statements = map_companyfacts_to_statements(payload)
+        for fy, _s, _e, val, _a, _f in wday_years:
+            self.assertEqual(statements[fy]["shares"], val, msg=fy)
+
+    def test_lp_units_tag_fills_when_stock_tags_absent(self):
+        payload = {
+            "facts": {
+                "us-gaap": {
+                    "WeightedAverageLimitedPartnershipUnitsOutstanding": {
+                        "units": {
+                            "shares": [
+                                _share_fact("0001404912-16-000008", "2015-01-01", "2015-12-31", 448_730_971, 2015, "2016-02-26"),
+                                _share_fact("0001404912-17-000006", "2016-01-01", "2016-12-31", 456_180_120, 2016, "2017-02-24"),
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2015]["shares"], 448_730_971)
+        self.assertEqual(statements[2016]["shares"], 456_180_120)
+
+    def test_pru_2015_2016_comparative_backfill(self):
+        payload = {
+            "facts": {
+                "us-gaap": {
+                    "WeightedAverageNumberOfDilutedSharesOutstanding": {
+                        "units": {
+                            "shares": [
+                                _share_fact("0001137774-18-000012", "2015-01-01", "2015-12-31", 460_400_000, 2017, "2018-02-16"),
+                                _share_fact("0001137774-18-000012", "2016-01-01", "2016-12-31", 446_600_000, 2017, "2018-02-16"),
+                                _share_fact("0001137774-19-000010", "2016-01-01", "2016-12-31", 446_600_000, 2018, "2019-02-15"),
+                                _share_fact("0001137774-18-000012", "2017-01-01", "2017-12-31", 436_000_000, 2017, "2018-02-16"),
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2015]["shares"], 460_400_000)
+        self.assertEqual(statements[2016]["shares"], 446_600_000)
+        self.assertEqual(statements[2017]["shares"], 436_000_000)
+
+    def test_vrt_2018_2019_comparative_backfill(self):
+        payload = {
+            "facts": {
+                "us-gaap": {
+                    "WeightedAverageNumberOfDilutedSharesOutstanding": {
+                        "units": {
+                            "shares": [
+                                _share_fact("0001674101-21-000012", "2018-01-01", "2018-12-31", 118_261_955, 2020, "2021-03-01"),
+                                _share_fact("0001674101-21-000012", "2019-01-01", "2019-12-31", 118_261_955, 2020, "2021-03-01"),
+                                _share_fact("0001674101-22-000010", "2019-01-01", "2019-12-31", 118_261_955, 2021, "2022-03-01"),
+                                _share_fact("0001674101-21-000012", "2020-01-01", "2020-12-31", 307_076_397, 2020, "2021-03-01"),
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2018]["shares"], 118_261_955)
+        self.assertEqual(statements[2019]["shares"], 118_261_955)
+        self.assertEqual(statements[2020]["shares"], 307_076_397)
+
+    def test_own_10k_beats_later_comparative(self):
+        payload = {
+            "facts": {
+                "us-gaap": {
+                    "WeightedAverageNumberOfDilutedSharesOutstanding": {
+                        "units": {
+                            "shares": [
+                                _share_fact("a-2020", "2019-01-01", "2019-12-31", 222_000_000, 2020, "2021-02-20"),
+                                _share_fact("a-2020", "2020-01-01", "2020-12-31", 230_000_000, 2020, "2021-02-20"),
+                            ]
+                        }
+                    },
+                    "WeightedAverageNumberOfSharesOutstandingBasic": {
+                        "units": {
+                            "shares": [
+                                _share_fact("a-2019", "2019-01-01", "2019-12-31", 111_000_000, 2019, "2020-02-20"),
+                            ]
+                        }
+                    },
+                }
+            }
+        }
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2019]["shares"], 111_000_000)
