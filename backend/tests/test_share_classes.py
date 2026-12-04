@@ -12,6 +12,7 @@ from __future__ import annotations
 import unittest
 
 from app import edgar, share_classes
+from app.sp1500_map import load_constituents
 
 ENTRY = {
     "traded_class": "x:B",
@@ -83,6 +84,35 @@ class TestGoldensFromSeed(unittest.TestCase):
             shares, how, _ = share_classes.shares_by_year(cik)[year]
             self.assertGreater(shares or 0, 0, (cik, how))
 
+    def test_gddy_2019_2024_matches_10k(self):
+        by_year = share_classes.shares_by_year("1609711")
+        expected = {
+            2019: (181_721_000.0, "0001609711-20-000022"),
+            2020: (168_636_000.0, "0001609711-21-000017"),
+            2021: (171_105_000.0, "0001609711-22-000024"),
+            2022: (161_457_000.0, "0001609711-23-000031"),
+            2023: (151_452_000.0, "0001609711-24-000022"),
+            2024: (145_287_000.0, "0001609711-25-000023"),
+        }
+        for year, (exp_shares, exp_accn) in expected.items():
+            shares, how, accn = by_year[year]
+            self.assertEqual(accn, exp_accn)
+            self.assertEqual(shares, exp_shares)
+            self.assertIn("diluted traded class", how)
+        st = {y: {"shares": None} for y in range(2019, 2025)}
+        st[2025] = {"shares": 140_621_000.0}
+        share_classes.apply("1609711", st)
+        for year, (exp_shares, _exp_accn) in expected.items():
+            self.assertEqual(st[year]["shares"], exp_shares)
+        self.assertEqual(st[2025]["shares"], 140_621_000.0)
+
+    def test_mc_and_coke_2020_through_2025_have_shares(self):
+        for cik in ("1596967", "317540"):
+            by_year = share_classes.shares_by_year(cik)
+            for year in range(2020, 2026):
+                shares, how, _accn = by_year[year]
+                self.assertGreater(shares or 0, 0, (cik, year, how))
+
     def test_apply_fills_only_missing_years(self):
         st = {2025: {"shares": None}, 2024: {"shares": 123.0}}
         share_classes.apply("1403161", st)
@@ -99,6 +129,131 @@ class TestGoldensFromSeed(unittest.TestCase):
                 if cls != entry["traded_class"] and spec.get("ratio") != 1 or "evidence" in spec:
                     self.assertTrue(spec.get("evidence") or spec.get("reason"), (cik, cls))
             self.assertTrue(edgar.predecessor_ciks(cik) == [], cik)
+
+
+class TestDraftAndGaps(unittest.TestCase):
+    def test_draft_gddy_shape(self):
+        filings = {
+            "0001609711-23-000031": {
+                "diluted": {"us-gaap:CommonClassAMember": 161457000.0},
+                "basic": {"us-gaap:CommonClassAMember": 158788000.0},
+                "eps_basic": {"us-gaap:CommonClassAMember": 2.22},
+                "eps_diluted": {"us-gaap:CommonClassAMember": 2.19},
+                "cover": {
+                    "us-gaap:CommonClassAMember": 155000000.0,
+                    "us-gaap:CommonClassBMember": 300000.0,
+                },
+            }
+        }
+        draft = share_classes.draft_entry("GDDY", filings)
+        self.assertEqual(draft["traded_class"], "us-gaap:CommonClassAMember")
+        self.assertEqual(draft["ignore_classes"], ["us-gaap:CommonClassBMember"])
+        self.assertNotIn("us-gaap:CommonClassBMember", draft["ratios"])
+        self.assertIs(draft["diluted_includes_other_classes"], True)
+
+    def test_draft_eps_ratio_for_second_economic_class(self):
+        filings = {
+            "a": {
+                "diluted": {"us-gaap:CommonClassAMember": 110.0},
+                "basic": {"us-gaap:CommonClassAMember": 100.0, "us-gaap:CommonClassBMember": 10.0},
+                "eps_basic": {"us-gaap:CommonClassAMember": 2.0, "us-gaap:CommonClassBMember": 2.0},
+            }
+        }
+        draft = share_classes.draft_entry("X", filings)
+        self.assertEqual(draft["ratios"]["us-gaap:CommonClassBMember"]["ratio"], "eps_basic_ratio")
+        self.assertIs(draft["diluted_includes_other_classes"], True)
+
+    def test_coke_custom_member_is_traded_when_it_has_eps(self):
+        filings = {
+            "a": {
+                "diluted": {
+                    "coke:CommonClassUndefinedMember": 9_427_000.0,
+                    "us-gaap:CommonClassBMember": 2_286_000.0,
+                },
+                "basic": {
+                    "coke:CommonClassUndefinedMember": 7_141_000.0,
+                    "us-gaap:CommonClassBMember": 2_232_000.0,
+                },
+                "eps_basic": {
+                    "coke:CommonClassUndefinedMember": 18.4,
+                    "us-gaap:CommonClassBMember": 18.4,
+                },
+            }
+        }
+        draft = share_classes.draft_entry("COKE", filings)
+        self.assertEqual(draft["traded_class"], "coke:CommonClassUndefinedMember")
+        self.assertEqual(draft["ratios"]["us-gaap:CommonClassBMember"]["ratio"], "eps_basic_ratio")
+
+    def test_cover_only_picks_largest_class(self):
+        filings = {"a": {"cover": {"us-gaap:CommonClassAMember": 100.0, "us-gaap:CommonClassBMember": 1.0}}}
+        draft = share_classes.draft_entry("VSNT", filings)
+        self.assertEqual(draft["traded_class"], "us-gaap:CommonClassAMember")
+        self.assertEqual(draft["ignore_classes"], ["us-gaap:CommonClassBMember"])
+
+
+# Years with net income and no shares that are not a class-axis mapping.
+# CBSH reports EPS on IncomePerCommonShareAxis. OSW 2017 is the SPAC predecessor.
+# LYB 2018 has net income and no share fact on the tag ladder or the class axis.
+SHARE_GAP_ALLOWLIST: dict[str, dict[str, object]] = {
+    "CBSH": {
+        "reason": "Share counts use IncomePerCommonShareAxis, not StatementClassOfStockAxis.",
+    },
+    "OSW": {
+        "years": [2017],
+        "reason": "2017 is the SPAC predecessor, before the operating company.",
+    },
+    "LYB": {
+        "years": [2018],
+        "reason": "FY2018 has net income and no share count on the tag ladder or StatementClassOfStockAxis.",
+    },
+}
+
+
+def unexplained_share_gaps(ticker: str, statements: dict) -> list[int]:
+    """Years with net income and no shares that the allowlist does not explain."""
+    gaps = share_classes.ni_years_without_shares(statements)
+    spec = SHARE_GAP_ALLOWLIST.get(ticker)
+    if spec is None:
+        return gaps
+    years = spec.get("years")
+    if not isinstance(years, list):
+        return []
+    return [year for year in gaps if year not in years]
+
+
+class TestSp1500ShareGapGuard(unittest.TestCase):
+    def test_allowlist_names_a_reason(self):
+        tickers = set(load_constituents())
+        for ticker, spec in SHARE_GAP_ALLOWLIST.items():
+            self.assertIn(ticker, tickers, ticker)
+            self.assertTrue(str(spec.get("reason") or "").strip(), ticker)
+
+    def test_unlisted_sp1500_gap_fails(self):
+        self.assertIn("AAPL", load_constituents())
+        gaps = unexplained_share_gaps("AAPL", {2024: {"net_income": 1.0, "shares": None}})
+        self.assertEqual(gaps, [2024])
+
+    def test_allowlisted_gaps_pass(self):
+        self.assertEqual(
+            unexplained_share_gaps("CBSH", {2019: {"net_income": 1.0}, 2024: {"net_income": 2.0}}),
+            [],
+        )
+        self.assertEqual(
+            unexplained_share_gaps(
+                "OSW",
+                {2017: {"net_income": 1.0}, 2018: {"net_income": 1.0, "shares": 10.0}},
+            ),
+            [],
+        )
+        self.assertEqual(
+            unexplained_share_gaps("OSW", {2018: {"net_income": 1.0}}),
+            [2018],
+        )
+        self.assertEqual(unexplained_share_gaps("LYB", {2018: {"net_income": 1.0}}), [])
+        self.assertEqual(
+            unexplained_share_gaps("LYB", {2019: {"net_income": 1.0, "shares": 3.0}}),
+            [],
+        )
 
 
 if __name__ == "__main__":

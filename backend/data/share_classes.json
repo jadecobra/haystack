@@ -91,6 +91,386 @@
       },
       "diluted_includes_other_classes": false,
       "diluted_evidence": "Class A diluted weighted-average shares exclude the paired Class B/LLC units (noncontrolling interest), so those are added at 1:1 using the per-class basic count when tagged, else the cover count. Class B was fully exchanged by 2023 (10-K 0001701605-24-000033 basic Class B 0)."
+    },
+    "43920": {
+      "ticker": "GEF",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassBMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": false,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1596967": {
+      "ticker": "MC",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1626115": {
+      "ticker": "PJT",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1637207": {
+      "ticker": "PLNT",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1433642": {
+      "ticker": "HLNE",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1697500": {
+      "ticker": "SEI",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1699136": {
+      "ticker": "WHD",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1319161": {
+      "ticker": "WMG",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassBMember": {
+          "ratio": 1,
+          "evidence": "10-K 0001319161-26-000042: Class A and Class B basic EPS are $1.41 and $1.40. FY2020 tags cover counts only, so Class B is added 1:1."
+        }
+      },
+      "diluted_includes_other_classes": false,
+      "diluted_evidence": "Class A diluted shares do not include Class B (FY2026 Class A diluted 149,287 thousand versus Class B basic 375,380 thousand). Class B is added 1:1."
+    },
+    "317540": {
+      "ticker": "COKE",
+      "traded_class": "coke:CommonClassUndefinedMember",
+      "ignore_classes": [],
+      "ratios": {
+        "coke:CommonClassUndefinedMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassBMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "10-K 0000317540-21-000006, per-class EPS: common (coke:CommonClassUndefinedMember) and Class B both $18.40. Class B is added only when the common diluted count does not already cover it."
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "10-K 0000317540-21-000006: diluted common 9,427 thousand is basic common 7,141 plus Class B 2,232, so the common diluted count is as-converted. Loss and anti-dilutive years still fall through if that count is missing."
+    },
+    "1703056": {
+      "ticker": "ADT",
+      "traded_class": "us-gaap:CommonStockMember",
+      "ratios": {
+        "us-gaap:CommonStockMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassBMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": "auto",
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1866175": {
+      "ticker": "CRGY",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "10-K 0001866175-26-000026: Class A diluted weighted-average shares are the public share count. Class B basic EPS is 0, so those units are not a conversion into Class A."
+    },
+    "1849253": {
+      "ticker": "RYAN",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember",
+        "us-gaap:CommonStockMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1690820": {
+      "ticker": "CVNA",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1567683": {
+      "ticker": "CWEN",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember",
+        "cwen:CommonClassDMember",
+        "nrg:CommonClassDMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassCMember": {
+          "ratio": 1,
+          "evidence": "10-K 0001628280-26-010952: Class A and Class C basic EPS are both $1.43. Class B and Class D have no EPS."
+        }
+      },
+      "diluted_includes_other_classes": false,
+      "diluted_evidence": "Class A diluted shares equal Class A basic shares (35 million) and do not include Class C (84 million in 2025). Class C is added 1:1."
+    },
+    "1331875": {
+      "ticker": "FNF",
+      "traded_class": "fnf:FidelityNationalFinancialGroupCommonStockMember",
+      "ignore_classes": [
+        "fnf:FidelityNationalFinancialVenturesCommonStockMember"
+      ],
+      "ratios": {
+        "fnf:FidelityNationalFinancialGroupCommonStockMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "10-K 0001331875-17-000031: Group diluted shares (280 million for 2016) are the continuing FNF count. FNFV was a tracking stock with its own EPS, not a conversion into Group shares."
+    },
+    "1856314": {
+      "ticker": "YOU",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassCMember",
+        "you:CommonClassDMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassBMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": "auto",
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1794515": {
+      "ticker": "GTM",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassCMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        },
+        "us-gaap:CommonStockMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "2067876": {
+      "ticker": "VSNT",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": false,
+      "diluted_evidence": "10-K 0002067876-26-000010 has cover counts only. Class A is 143,790,841 shares. Class B is 377,775 shares and has no EPS, so it is ignored."
+    },
+    "1404912": {
+      "ticker": "KKR",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember",
+        "us-gaap:CommonClassCMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonStockMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1169770": {
+      "ticker": "BANC",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonStockMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassBMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": "auto",
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1794669": {
+      "ticker": "FOUR",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        },
+        "us-gaap:CommonClassCMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "Per-class basic EPS on StatementClassOfStockAxis. The ratio is that class's basic EPS divided by the traded class's basic EPS."
+        }
+      },
+      "diluted_includes_other_classes": "auto",
+      "diluted_evidence": "Per-class EPS and diluted shares come from the 10-K instance. A class with neither is ignore_classes. diluted_includes_other_classes is true when the traded-class diluted count already covers the other economic classes, otherwise those classes are added at their ratio."
+    },
+    "1336917": {
+      "ticker": "UA",
+      "traded_class": "us-gaap:CommonClassCMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassAMember",
+        "us-gaap:ConvertibleCommonStockMember",
+        "ua:ClassABAndCCommonStockMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassCMember": {
+          "ratio": 1
+        },
+        "ua:ClassACommonStockAndClassBConvertibleCommonStockMember": {
+          "ratio": "eps_basic_ratio",
+          "evidence": "10-K 0001336917-17-000017: 2016 basic EPS is $0.72 for Class C and $0.45 for the Class A and Class B member. Cover Class A and Class B duplicate that member."
+        }
+      },
+      "diluted_includes_other_classes": false,
+      "diluted_evidence": "2016 diluted Class C (222,904 thousand) does not include the Class A and Class B member (221,944 thousand). Later years report one undimensioned share count, which companyfacts already picks up."
+    },
+    "105016": {
+      "ticker": "WSO",
+      "traded_class": "us-gaap:CommonStockMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonStockMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": false,
+      "diluted_evidence": "FY2022 10-K 0001193125-23-048758 tags no per-class weighted-average shares. The common cover count is the share count. Class B has no EPS. Other years already have an undimensioned diluted count."
+    },
+    "1609711": {
+      "ticker": "GDDY",
+      "traded_class": "us-gaap:CommonClassAMember",
+      "ignore_classes": [
+        "us-gaap:CommonClassBMember"
+      ],
+      "ratios": {
+        "us-gaap:CommonClassAMember": {
+          "ratio": 1
+        }
+      },
+      "diluted_includes_other_classes": true,
+      "diluted_evidence": "10-K 0001609711-23-000031, Stockholders' Equity and Consolidated Statements of Operations: 'Shares of Class A common stock have both economic and voting rights. Shares of Class B common stock have no economic rights, but do have voting rights.' Net income attributable to GoDaddy Inc. excludes noncontrolling interests, and Class A diluted weighted-average shares (161,457 thousand for 2022; 151,452 thousand for 2023; 145,287 thousand for 2024) match the undimensioned FY2025 10-K comparatives."
     }
   }
 }

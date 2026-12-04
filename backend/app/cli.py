@@ -214,6 +214,16 @@ def main(argv: list[str] | None = None) -> int:
 
     p_sc = sub.add_parser("share-classes-refresh")
     p_sc.add_argument("--limit", type=int, default=12, help="10-Ks per issuer")
+    p_sc.add_argument(
+        "--ciks",
+        default=None,
+        help="comma-separated CIKs (refresh only these mapped issuers)",
+    )
+    p_sc.add_argument(
+        "--propose",
+        action="store_true",
+        help="print draft map entries from each CIK's 10-K instances; do not write the map",
+    )
 
     args = parser.parse_args(argv)
     if args.cmd == "health":
@@ -230,7 +240,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "share-classes-refresh":
         from app import share_classes
 
-        _dump(share_classes.refresh_counts(limit=args.limit))
+        ciks = None
+        if args.ciks:
+            ciks = [part.strip() for part in args.ciks.split(",") if part.strip()]
+        if args.propose:
+            if not ciks:
+                parser.error("--propose requires --ciks")
+            _dump(share_classes.propose(ciks, limit=args.limit))
+            return 0
+        _dump(share_classes.refresh_counts(limit=args.limit, ciks=ciks))
         return 0
     if args.cmd == "screen-build":
         if args.workers < 1:
