@@ -1848,3 +1848,82 @@ class TestMissingShareTagsAndComparatives(unittest.TestCase):
         }
         _years, statements = map_companyfacts_to_statements(payload)
         self.assertEqual(statements[2019]["shares"], 111_000_000)
+
+
+def _instant(end: str, val: float, fy: int, filed: str, accn: str) -> dict:
+    return {
+        "end": end,
+        "val": val,
+        "fy": fy,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": filed,
+        "accn": accn,
+    }
+
+
+class TestTangibleBookComparativeBackfill(unittest.TestCase):
+    """Issue #243: goodwill, other intangibles, and preferred use the #235 backfill."""
+
+    def _payload(self, intangibles: list[dict]) -> dict:
+        revenue = [
+            {
+                "start": "2024-09-29",
+                "end": "2025-09-27",
+                "val": 416_161_000_000,
+                "fy": 2025,
+                "fp": "FY",
+                "form": "10-K",
+                "filed": "2025-10-31",
+                "accn": "aapl-2025",
+            },
+            {
+                "start": "2025-09-28",
+                "end": "2026-09-26",
+                "val": 435_617_000_000,
+                "fy": 2026,
+                "fp": "FY",
+                "form": "10-K",
+                "filed": "2026-10-31",
+                "accn": "aapl-2026",
+            },
+        ]
+        return {
+            "facts": {
+                "us-gaap": {
+                    "Revenues": {"units": {"USD": revenue}},
+                    "IntangibleAssetsNetExcludingGoodwill": {"units": {"USD": intangibles}},
+                }
+            }
+        }
+
+    def test_aapl_fy2025_other_intangibles_from_later_10k(self):
+        payload = self._payload(
+            [
+                _instant("2025-09-27", 13_301_000_000, 2026, "2026-10-31", "aapl-2026"),
+                _instant("2026-09-26", 25_700_000_000, 2026, "2026-10-31", "aapl-2026"),
+            ]
+        )
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2025]["intangibles_ex_goodwill"], 13_301_000_000)
+        self.assertEqual(statements[2026]["intangibles_ex_goodwill"], 25_700_000_000)
+        self.assertIsNone(statements[2025]["goodwill"])
+        self.assertIsNone(statements[2025]["preferred_stock"])
+
+    def test_own_10k_beats_later_comparative(self):
+        payload = self._payload(
+            [
+                _instant("2025-09-27", 1_000, 2025, "2025-10-31", "aapl-2025"),
+                _instant("2025-09-27", 13_301_000_000, 2026, "2026-10-31", "aapl-2026"),
+                _instant("2026-09-26", 25_700_000_000, 2026, "2026-10-31", "aapl-2026"),
+            ]
+        )
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2025]["intangibles_ex_goodwill"], 1_000)
+
+    def test_missing_component_stays_absent(self):
+        payload = self._payload([])
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertIsNone(statements[2025]["intangibles_ex_goodwill"])
+        self.assertIsNone(statements[2025]["goodwill"])
+        self.assertIsNone(statements[2025]["preferred_stock"])
