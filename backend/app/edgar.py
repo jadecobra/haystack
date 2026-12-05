@@ -472,6 +472,48 @@ def _pick_annual_by_year(entries: list[dict[str, Any]]) -> dict[int, float]:
     return out
 
 
+def _later_10k_comparatives(entries: list[dict[str, Any]]) -> dict[int, float]:
+    """Prior-year columns that only appear inside a later 10-K.
+
+    The earliest later filing wins. Inside that filing, the latest ``filed``
+    then ``end`` wins. Same selection as the share comparative backfill.
+    """
+    grouped: dict[int, list[tuple[int, str, str, float]]] = defaultdict(list)
+    for entry in entries:
+        if not isinstance(entry, dict) or not _is_annual(entry):
+            continue
+        fy = entry.get("fy")
+        if fy is None:
+            continue
+        try:
+            filing_year = int(fy)
+        except (TypeError, ValueError):
+            continue
+        end_date = _parse_iso_date(entry.get("end"))
+        if end_date is None:
+            continue
+        label = fiscal_year_label(end_date)
+        if label >= filing_year:
+            continue
+        val = entry.get("val")
+        if val is None:
+            continue
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            continue
+        grouped[label].append(
+            (filing_year, str(entry.get("filed") or ""), str(entry.get("end") or ""), num)
+        )
+    out: dict[int, float] = {}
+    for label, items in grouped.items():
+        next_fy = min(item[0] for item in items)
+        chosen = [item for item in items if item[0] == next_fy]
+        chosen.sort(key=lambda item: (item[1], item[2]), reverse=True)
+        out[label] = chosen[0][3]
+    return out
+
+
 def _fy_or_10k(entry: dict[str, Any]) -> bool:
     fp = str(entry.get("fp") or "").upper()
     form = str(entry.get("form") or "").upper()
@@ -751,6 +793,7 @@ def _series_for_tags(
     *,
     prefer_shares: bool = False,
     short_context_annual: bool = False,
+    later_comparative: bool = False,
     reject: Callable[[int, float], bool] | None = None,
     source: dict[int, str] | None = None,
 ) -> dict[int, float]:
@@ -847,6 +890,10 @@ def _series_for_tags(
                 _take(year, val, tag)
                 if not before and year in out:
                     pending.discard(year)
+    if later_comparative:
+        for tag, entries in cached:
+            for year, val in _later_10k_comparatives(entries).items():
+                _take(year, val, tag)
     if source is not None:
         source.update(won)
     return out
@@ -2352,11 +2399,13 @@ def map_companyfacts_to_statements(
     net_income = _series_for_tags(us_gaap, TAG_PREFS["net_income"])
     equity = _series_for_tags(us_gaap, TAG_PREFS["equity"])
     stockholders_equity = _series_for_tags(us_gaap, ["StockholdersEquity"])
-    goodwill = _series_for_tags(us_gaap, ["Goodwill"])
+    goodwill = _series_for_tags(us_gaap, ["Goodwill"], later_comparative=True)
     intangibles_ex_goodwill = _series_for_tags(
-        us_gaap, ["IntangibleAssetsNetExcludingGoodwill"]
+        us_gaap, ["IntangibleAssetsNetExcludingGoodwill"], later_comparative=True
     )
-    preferred_stock = _series_for_tags(us_gaap, ["PreferredStockValue"])
+    preferred_stock = _series_for_tags(
+        us_gaap, ["PreferredStockValue"], later_comparative=True
+    )
     assets = _series_for_tags(us_gaap, TAG_PREFS["assets"])
     cash_source: dict[int, str] = {}
     cash = _series_for_tags(us_gaap, TAG_PREFS["cash"], source=cash_source)
