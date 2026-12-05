@@ -137,6 +137,24 @@ def _sec_get(url: str) -> Any:
         return resp
 
 
+def _recent_10k(cik: str, *, limit: int) -> list[tuple[str, str]]:
+    """(accession, form) for the newest ``limit`` 10-K, 10-K/A, and 10-KT rows."""
+    sub = _sec_get(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json").json()
+    pages = [(sub.get("filings") or {}).get("recent") or {}]
+    rows: list[tuple[str, str]] = []
+    older = [f.get("name") for f in (sub.get("filings") or {}).get("files") or [] if f.get("name")]
+    while pages:
+        page = pages.pop(0)
+        rows += [
+            (page["accessionNumber"][i], page["form"][i])
+            for i in range(len(page.get("form") or []))
+            if page["form"][i] in ("10-K", "10-K/A", "10-KT")
+        ]
+        if len(rows) < limit and older:
+            pages.append(_sec_get(f"https://data.sec.gov/submissions/{older.pop(0)}").json())
+    return rows[:limit]
+
+
 def _instance_name(cik: str, accn_nodash: str) -> str | None:
     idx = _sec_get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn_nodash}/index.json").json()
     names = [i.get("name", "") for i in (idx.get("directory") or {}).get("item") or []]
@@ -149,37 +167,41 @@ def _instance_name(cik: str, accn_nodash: str) -> str | None:
     return (htm or xmls or [None])[0]
 
 
-def refresh_counts(path: Path | None = None, *, limit: int = 12) -> dict[str, Any]:
-    """Fetch per-class counts for every mapped issuer's 10-Ks not yet in the seed."""
+def _store_instance(cik: str, accn: str, form: str) -> dict[str, Any] | None:
+    nodash = accn.replace("-", "")
+    name = _instance_name(cik, nodash)
+    if not name:
+        return None
+    facts = parse_instance(_sec_get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{nodash}/{name}").content)
+    return {"form": form, "instance": name, **facts}
+
+
+def refresh_counts(
+    path: Path | None = None,
+    *,
+    limit: int = 12,
+    ciks: list[str] | None = None,
+) -> dict[str, Any]:
+    """Fetch per-class counts for mapped issuers' 10-Ks not yet in the seed.
+
+    ``ciks`` limits the fetch to those mapped issuers. Unmapped CIKs are skipped.
+    """
     path = path or COUNTS_PATH
     seed = _load(path)
     filings: dict[str, Any] = seed.get("filings") or {}
+    wanted = {_key(c) for c in ciks} if ciks is not None else None
     added: list[str] = []
     for cik, entry in load_map().items():
-        sub = _sec_get(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json").json()
-        pages = [(sub.get("filings") or {}).get("recent") or {}]
-        rows: list[tuple[str, str]] = []
-        older = [f.get("name") for f in (sub.get("filings") or {}).get("files") or [] if f.get("name")]
-        while pages:
-            page = pages.pop(0)
-            rows += [
-                (page["accessionNumber"][i], page["form"][i])
-                for i in range(len(page.get("form") or []))
-                if page["form"][i] in ("10-K", "10-K/A", "10-KT")
-            ]
-            if len(rows) < limit and older:
-                pages.append(_sec_get(f"https://data.sec.gov/submissions/{older.pop(0)}").json())
-        rows = rows[:limit]
+        if wanted is not None and cik not in wanted:
+            continue
         have = filings.setdefault(cik, {})
-        for accn, form in rows:
+        for accn, form in _recent_10k(cik, limit=limit):
             if accn in have:
                 continue
-            nodash = accn.replace("-", "")
-            name = _instance_name(cik, nodash)
-            if not name:
+            stored = _store_instance(cik, accn, form)
+            if stored is None:
                 continue
-            facts = parse_instance(_sec_get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{nodash}/{name}").content)
-            have[accn] = {"form": form, "instance": name, **facts}
+            have[accn] = stored
             added.append(f"{entry.get('ticker')}:{accn}")
     payload = {
         "note": "Per-class share facts extracted from each 10-K XBRL instance (#53). "
@@ -188,6 +210,166 @@ def refresh_counts(path: Path | None = None, *, limit: int = 12) -> dict[str, An
     }
     path.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return {"added": added}
+
+
+def fetch_filings(cik: str, *, limit: int = 12) -> dict[str, Any]:
+    """Per-accession class facts for one CIK. Does not read or write the seed."""
+    out: dict[str, Any] = {}
+    for accn, form in _recent_10k(cik, limit=limit):
+        stored = _store_instance(cik, accn, form)
+        if stored is not None:
+            out[accn] = stored
+    return out
+
+
+def _class_keys(filing: dict[str, Any]) -> set[str]:
+    found: set[str] = set()
+    for bucket in ("cover", "basic", "diluted", "eps_basic", "eps_diluted"):
+        found.update(k for k in (filing.get(bucket) or {}) if k)
+    return found
+
+
+def draft_entry(ticker: str, filings: dict[str, Any]) -> dict[str, Any]:
+    """Draft map entry from instance facts.
+
+    The traded class is a Common Class A member when that member has EPS or
+    diluted shares, otherwise the economic class with the most diluted years.
+    A class with no EPS and no diluted shares is an ``ignore_classes`` candidate.
+    Another economic class gets ``eps_basic_ratio``.
+    """
+    eps_years: dict[str, int] = {}
+    dil_years: dict[str, int] = {}
+    seen: set[str] = set()
+    for filing in filings.values():
+        if not isinstance(filing, dict):
+            continue
+        seen |= _class_keys(filing)
+        for cls in filing.get("eps_basic") or {}:
+            if cls:
+                eps_years[cls] = eps_years.get(cls, 0) + 1
+        for cls in filing.get("diluted") or {}:
+            if cls:
+                dil_years[cls] = dil_years.get(cls, 0) + 1
+    economic = [c for c in seen if eps_years.get(c) or dil_years.get(c)]
+    if not economic:
+        # Cover-only class axis (no per-class EPS). The traded class is the
+        # largest cover count. Smaller classes with no EPS stay ignore candidates.
+        cover_max: dict[str, float] = {}
+        for filing in filings.values():
+            if not isinstance(filing, dict):
+                continue
+            for cls, val in (filing.get("cover") or {}).items():
+                if cls and val:
+                    cover_max[cls] = max(cover_max.get(cls, 0.0), float(val))
+        if not cover_max:
+            return {"ticker": ticker, "error": "no class with EPS or diluted shares", "classes_seen": sorted(seen)}
+        traded = max(cover_max, key=lambda c: (cover_max[c], c))
+        ignore = sorted(c for c in cover_max if c != traded)
+        return {
+            "ticker": ticker,
+            "traded_class": traded,
+            "ignore_classes": ignore,
+            "ratios": {traded: {"ratio": 1}},
+            "diluted_includes_other_classes": False,
+            "diluted_evidence": (
+                "No per-class EPS or diluted shares. The traded class is the largest cover-page count. "
+                "Other cover classes have no EPS, so they are ignore_classes."
+            ),
+            "classes_seen": sorted(seen),
+        }
+    def _size(cls: str) -> float:
+        best = 0.0
+        for filing in filings.values():
+            if not isinstance(filing, dict):
+                continue
+            val = (filing.get("diluted") or {}).get(cls) or (filing.get("basic") or {}).get(cls) or 0
+            best = max(best, float(val or 0))
+        return best
+    traded = max(economic, key=lambda c: (_size(c), dil_years.get(c, 0), eps_years.get(c, 0)))
+    ignore = sorted(c for c in seen if c not in economic)
+    ratios: dict[str, Any] = {traded: {"ratio": 1}}
+    for cls in sorted(economic):
+        if cls == traded:
+            continue
+        ratios[cls] = {
+            "ratio": "eps_basic_ratio",
+            "evidence": (
+                "Per-class basic EPS on StatementClassOfStockAxis. "
+                "The ratio is that class's basic EPS divided by the traded class's basic EPS."
+            ),
+        }
+    mode = _draft_diluted_mode(traded, ignore, filings)
+    latest = max(filings, default="")
+    return {
+        "ticker": ticker,
+        "traded_class": traded,
+        "ignore_classes": ignore,
+        "ratios": ratios,
+        "diluted_includes_other_classes": mode,
+        "diluted_evidence": (
+            f"Draft from 10-K instances through {latest}. "
+            "Classes with no EPS and no diluted shares are ignore_classes. "
+            "diluted_includes_other_classes is true when the traded-class diluted count "
+            "already covers the other economic classes, and false when those classes are added at eps_basic_ratio."
+        ),
+        "classes_seen": sorted(seen),
+    }
+
+
+def _draft_diluted_mode(traded: str, ignore: list[str], filings: dict[str, Any]) -> bool | str:
+    ignored = set(ignore)
+    checks: list[bool] = []
+    for filing in filings.values():
+        if not isinstance(filing, dict):
+            continue
+        diluted = (filing.get("diluted") or {}).get(traded)
+        if not diluted:
+            continue
+        basic = filing.get("basic") or {}
+        eps = filing.get("eps_basic") or {}
+        den = eps.get(traded)
+        converted = 0.0
+        blocked = False
+        for cls, count in basic.items():
+            if not cls or cls == traded or cls in ignored or not count:
+                continue
+            num = eps.get(cls)
+            if not num or not den:
+                blocked = True
+                break
+            converted += float(count) * (float(num) / float(den))
+        if blocked:
+            continue
+        base = float(basic.get(traded) or 0.0)
+        checks.append(float(diluted) + 1 >= base + converted)
+    if not checks:
+        return True
+    if all(checks):
+        return True
+    if not any(checks):
+        return False
+    return "auto"
+
+
+def propose(ciks: list[str], *, limit: int = 12) -> dict[str, Any]:
+    """Draft map entries for CIKs. Prints nothing. Does not write the map or the seed."""
+    drafts: dict[str, Any] = {}
+    for cik in ciks:
+        key = _key(cik)
+        sub = _sec_get(f"https://data.sec.gov/submissions/CIK{int(key):010d}.json").json()
+        tickers = sub.get("tickers") or []
+        ticker = str(tickers[0]) if tickers else key
+        drafts[key] = draft_entry(ticker, fetch_filings(key, limit=limit))
+    return drafts
+
+
+def ni_years_without_shares(statements: dict[int, dict[str, Any]]) -> list[int]:
+    """Fiscal years that have net income and no share count."""
+    return sorted(
+        year
+        for year, stmt in statements.items()
+        if stmt.get("net_income") is not None and not stmt.get("shares")
+    )
 
 
 def _ratio(entry: dict[str, Any], cls: str, filing: dict[str, Any]) -> float | None:
