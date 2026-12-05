@@ -1,0 +1,61 @@
+# Mobile main-thread budget for frontend pull requests.
+# Not a required check. Decide that after 10 green runs (#221).
+
+name: perf-trace
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "scripts/click-through/**"
+      - ".github/workflows/perf-trace.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-trace-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf-trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright
+        working-directory: scripts/click-through
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Trace the production build against the AAPL fixture
+        env:
+          PERF_FRONTEND_PORT: "3480"
+          PERF_BACKEND_PORT: "8037"
+        run: bash scripts/click-through/perf-trace-ci.sh
+      - name: Upload Chrome traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-traces
+          path: |
+            .cursor/skills/verify-haystack/artifacts/analyze-results/trace.json
+            .cursor/skills/verify-haystack/artifacts/analyze-results/trace-reduced.json
+          if-no-files-found: error
