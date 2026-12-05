@@ -41,12 +41,16 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run click-through fault suite
         run: node scripts/click-through/click-through-faults.cjs
+      - name: Fail if a verification child or port survives teardown
+        run: bash scripts/process-group.test.sh
       - name: Click through the local build
         env:
           CLICK_FRONTEND_PORT: "3466"
           CLICK_BACKEND_PORT: "8021"
           CLICK_SKIP_PLAYWRIGHT_INSTALL: "1"
         run: bash scripts/click-through/click-through-gate.sh
+      - name: Fail if click-through ports stay bound
+        run: bash scripts/process-group.sh assert-clear 3466 8021
       - name: Upload screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v7

@@ -41,35 +41,17 @@ fi
 be_pid=""
 fe_pid=""
 log_dir="$(mktemp -d /tmp/click-through-logs.XXXXXX)"
-
-spawn_group() {
-  local dir="$1" log="$2"
-  shift 2
-  python3 -c 'import os, sys; os.chdir(sys.argv[1]); os.setsid(); os.execvp(sys.argv[2], sys.argv[2:])' "$dir" "$@" >"$log" 2>&1 &
-}
-
-kill_group() {
-  local pgid="$1"
-  [ -n "$pgid" ] || return 0
-  kill -TERM -- "-$pgid" >/dev/null 2>&1 || kill -TERM "$pgid" >/dev/null 2>&1 || true
-  for _ in $(seq 1 20); do
-    if ! kill -0 -- "-$pgid" >/dev/null 2>&1 && ! kill -0 "$pgid" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 0.1
-  done
-  kill -KILL -- "-$pgid" >/dev/null 2>&1 || kill -KILL "$pgid" >/dev/null 2>&1 || true
-}
+# shellcheck disable=SC1091
+source "$root/scripts/process-group.sh"
 
 cleanup() {
-  kill_group "$fe_pid"
-  kill_group "$be_pid"
+  process_group_reap
   rm -rf "$log_dir"
 }
 trap cleanup EXIT
 mkdir -p "$CLICK_OUT_DIR"
 
-spawn_group "$root/backend" "$log_dir/backend.log" uv run uvicorn app.main:app --host 127.0.0.1 --port "$bp"
+process_group_spawn "$root/backend" "$log_dir/backend.log" uv run uvicorn app.main:app --host 127.0.0.1 --port "$bp"
 be_pid=$!
 
 ready=0
@@ -101,7 +83,7 @@ if ! (
   exit 1
 fi
 
-spawn_group "$root/frontend" "$log_dir/frontend.log" env BACKEND_ORIGIN="http://127.0.0.1:${bp}" pnpm exec next start --hostname 127.0.0.1 --port "$fp"
+process_group_spawn "$root/frontend" "$log_dir/frontend.log" env BACKEND_ORIGIN="http://127.0.0.1:${bp}" pnpm exec next start --hostname 127.0.0.1 --port "$fp"
 fe_pid=$!
 
 ready=0
