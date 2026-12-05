@@ -582,10 +582,6 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
   }, [seeded, runAnalyze]);
 
   const handleSearch = () => {
-    const blockUntil = performance.now() + 300;
-    while (performance.now() < blockUntil) {
-      /* hold the main thread so the mobile trace fails the 200 ms budget */
-    }
     void runAnalyze(ticker);
   };
 
