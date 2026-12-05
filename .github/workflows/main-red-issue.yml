@@ -12,7 +12,10 @@ jobs:
   track:
     if: >-
       github.event.workflow_run.event != 'pull_request' &&
-      github.event.workflow_run.event != 'pull_request_target'
+      github.event.workflow_run.event != 'pull_request_target' &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'startup_failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -36,11 +39,9 @@ jobs:
               if [ -z "$open" ]; then
                 gh label create main-red --color B60205 --description "default branch CI red" --force >/dev/null
                 gh issue create --title "$title" --label main-red --assignee "$ASSIGNEE" \
-                  --body "Run: ${RUN_URL} (conclusion: ${CONCLUSION}). Policy: revert to the last green sha, no forward fix (main-ci-red-escalation). Closes itself when this workflow is green on main."
+                  --body "Run: ${RUN_URL} (conclusion: ${CONCLUSION}). Policy: revert to the last green sha, no forward fix (main-ci-red-escalation). The fix PR owner closes this issue after the workflow is green on main."
               else
                 gh issue comment "$open" --body "Still red: ${RUN_URL} (${CONCLUSION})."
               fi ;;
-            success)
-              if [ -n "$open" ]; then gh issue close "$open" --comment "Green again: ${RUN_URL}"; fi ;;
             *) echo "conclusion ${CONCLUSION}: no change" ;;
           esac
