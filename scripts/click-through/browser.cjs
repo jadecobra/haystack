@@ -683,11 +683,23 @@ async function runClickThrough(options) {
   return failed.length === 0 ? 0 : 1;
 }
 
+function fixtureAnalyzeAllowed(env) {
+  return env.CLICK_ALLOW_FIXTURE === '1';
+}
+
+function analyzeSourceReady(text, allowFixture) {
+  if (!text) return false;
+  if (text.includes('source : EDGAR')) return true;
+  return allowFixture === true && text.includes('source : FIXTURE');
+}
+
 module.exports = {
   runClickThrough,
   detectNextIssues,
   loadPlaywright,
   launchChromium,
+  fixtureAnalyzeAllowed,
+  analyzeSourceReady,
 };
 
 async function writeIssueArtifacts(outDir, label, detection, page, routePath) {
@@ -937,11 +949,11 @@ if (require.main === module) (async () => {
         process.exit(1);
       }
       await page.waitForFunction(
-        () => {
-          const text = document.body && document.body.innerText;
-          return Boolean(text && (text.includes('source : EDGAR') || text.includes('source : FIXTURE')));
-        },
-        null,
+        new Function(
+          'allowFixture',
+          `const text = document.body && document.body.innerText; return (${analyzeSourceReady.toString()})(text, allowFixture);`,
+        ),
+        fixtureAnalyzeAllowed(process.env),
         { timeout: 180000 },
       );
       const html = await page.content();

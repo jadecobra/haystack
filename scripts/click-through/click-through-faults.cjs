@@ -5,7 +5,7 @@
  * and allowed stale-snapshot cases.
  */
 const path = require('node:path');
-const { runClickThrough, loadPlaywright } = require('./browser.cjs');
+const { runClickThrough, loadPlaywright, analyzeSourceReady, fixtureAnalyzeAllowed } = require('./browser.cjs');
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -239,7 +239,29 @@ async function scenario(name, expect) {
   console.error(`FAULT HARNESS OK ${name} exit=${code}`);
 }
 
+function proveFixtureSourceGate() {
+  const text = 'AAPL Financial Metrics | source : FIXTURE';
+  const edgar = 'AAPL Financial Metrics | source : EDGAR';
+  const blocked = analyzeSourceReady(text, fixtureAnalyzeAllowed({}));
+  const allowed = analyzeSourceReady(text, fixtureAnalyzeAllowed({ CLICK_ALLOW_FIXTURE: '1' }));
+  const other = analyzeSourceReady(text, fixtureAnalyzeAllowed({ CLICK_ALLOW_FIXTURE: 'true' }));
+  const live = analyzeSourceReady(edgar, fixtureAnalyzeAllowed({}));
+  if (blocked !== false || other !== false) {
+    console.error('FAULT HARNESS FAIL fixture-source-without-flag');
+    process.exit(1);
+  }
+  if (allowed !== true || live !== true) {
+    console.error('FAULT HARNESS FAIL fixture-source-with-flag');
+    process.exit(1);
+  }
+  console.error('FAULT HARNESS OK fixture-source-without-flag');
+  console.error('FAULT HARNESS OK fixture-source-with-flag');
+}
+
 (async () => {
+  const only = process.argv[2];
+  if (!only || only === 'fixture-source') proveFixtureSourceGate();
+  if (only === 'fixture-source') return;
   const cases = [
     ['api-500', { exit: 1, includes: 'status 500', excludes: 'two EDGAR timeouts' }],
     ['empty-metrics-values', { exit: 1, includes: 'metrics table values are empty' }],
@@ -264,7 +286,6 @@ async function scenario(name, expect) {
     ['timeout-once', { exit: 0, includes: 'passed after retry' }],
     ['timeout-twice', { exit: 1, includes: 'two EDGAR timeouts' }],
   ];
-  const only = process.argv[2];
   for (const [name, expect] of cases) {
     if (only && only !== name) continue;
     await scenario(name, expect);

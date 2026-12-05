@@ -3,6 +3,7 @@
 # Ports 3000 and 8000 stay untouched.
 set -euo pipefail
 set +m
+export CLICK_ALLOW_FIXTURE=1
 
 fp="${PERF_FRONTEND_PORT:-3480}"
 bp="${PERF_BACKEND_PORT:-8037}"
