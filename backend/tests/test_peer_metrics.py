@@ -335,5 +335,26 @@ class SnapshotSelectionTests(unittest.TestCase):
         self.assertEqual(mock_build.call_args.args[0], ["PEER"])
 
 
+class FinancialParityTests(unittest.TestCase):
+    def test_committed_peer_metrics_oe_basis_note_matches_financial_status(self):
+        from app import classification
+
+        peer_metrics.clear_load_cache()
+        data = peer_metrics.load()
+        rows = data.get("rows") or {}
+        self.assertGreater(len(rows), 0)
+        mismatches = []
+        for ticker, row in rows.items():
+            expected = (
+                classification.OE_BASIS_FINANCIAL
+                if classification.is_financial_company(ticker)
+                else None
+            )
+            actual = row.get("oe_basis_note")
+            if actual != expected:
+                mismatches.append((ticker, actual, expected))
+        self.assertEqual(mismatches, [])
+
+
 if __name__ == "__main__":
     unittest.main()
