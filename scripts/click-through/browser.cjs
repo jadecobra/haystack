@@ -937,7 +937,10 @@ if (require.main === module) (async () => {
         process.exit(1);
       }
       await page.waitForFunction(
-        () => document.body && document.body.innerText.includes('source : EDGAR'),
+        () => {
+          const text = document.body && document.body.innerText;
+          return Boolean(text && (text.includes('source : EDGAR') || text.includes('source : FIXTURE')));
+        },
         null,
         { timeout: 180000 },
       );
