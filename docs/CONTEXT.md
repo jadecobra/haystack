@@ -26,7 +26,18 @@ Runtime caches live under gitignored `backend/.cache/`. Never treat `backend/.ca
 | `SCHEMA_VERSION` in `backend/app/metrics.py` | `spec.md`, `.cursor/skills/verify-haystack/helpers/http`, `.cursor/skills/verify-haystack/helpers/live-origin`, `backend/tests/test_docs_contract.py` | `frontend/lib/locked-labels.ts` unless labels also change |
 | `PeerRow` fields in `backend/app/main.py` | `backend/app/peer_metrics.py` (`ROW_KEYS`), `backend/app/screen.py`, `frontend/lib/sectorTable.ts` (`SectorRow`), `backend/tests/test_docs_contract.py` | `LOCKED_LABELS` or `GET /contract` |
 | Screen snapshot schema in `backend/app/screen.py` | `backend/data/sp*-oe-yield.json`, `frontend/public/screen/sp*-oe-yield.json`, `frontend/app/utils/screen-name.ts`, `frontend/lib/sectorTable.ts`, `frontend/app/screen/page.tsx` | `backend/app/metrics.py` (`LOCKED_LABELS`) |
-| Workflow `name:` in `.github/workflows/*.yml` | `.github/workflows/main-red-issue.yml`, `.github/workflows/deploy-catchup.yml`, `.github/workflows/click-through-prod.yml`, `backend/tests/test_docs_contract.py` | Application runtime on Vercel or Render |
+| Workflow `name:` in `.github/workflows/*.yml` | `.github/workflows/main-red-issue.yml`, `.github/workflows/deploy-catchup.yml`, `.github/workflows/click-through-prod.yml`, `backend/tests/test_docs_contract.py`, `backend/tests/test_main_red_issue_guard.py` | Application runtime on Vercel or Render |
 | DOM `data-testid` or copy in `frontend/app/` | `scripts/click-through/browser.cjs`, `scripts/click-through/click-through-faults.cjs`, `.cursor/skills/verify-haystack/SKILL.md`, `.cursor/skills/verify-haystack/helpers/http` | `backend/app/` or `backend/tests/` |
 | Comment lint rules in `frontend/eslint.config.mjs` | `backend/tests/test_no_comments.py` (`COMMENT_POLICY` parity check) | Runtime code behavior |
 | Backend ports, origin, or deploy config | `render.yaml`, `.github/workflows/deploy.yml`, Vercel `BACKEND_ORIGIN` env var, `frontend/app/api/*/route.ts` | Local `verify-haystack` ports (`3457` to `3464`, `8015` to `8022`) |
+
+## Main-red issue close path
+
+The `track` job in `.github/workflows/main-red-issue.yml` runs only when a watched workflow on `main` concludes `failure`, `timed_out`, or `startup_failure`. Green runs skip the job.
+
+Close path:
+
+- haystack-eng owns the fix PR. After merge, when that workflow's next main run is green, close the main-red issue with the run link.
+- Architect wake backstop: if the latest main run is green and the main-red issue is open, close it with the run link. The same backstop closes the issue after a green rerun with no PR.
+
+Use `Refs #N` on the fix PR, not `Closes #N` (see `.github/pull_request_template.md`).
