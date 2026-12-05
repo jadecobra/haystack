@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextvars
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from app import fixture
@@ -81,11 +82,65 @@ def restore_analyze_timings(token: contextvars.Token[dict[str, Any] | None]) -> 
     _ANALYZE_TIMINGS.reset(token)
 
 
+def _fetch_edgar_facts(
+    ticker: str,
+    facts_meta: dict[str, Any],
+) -> tuple[list[int], dict[int, dict[str, Any]], str, str | None, float]:
+    from app import edgar
+
+    t_facts = time.perf_counter()
+    try:
+        years, statements, cik, company_name = edgar.statements_for_ticker(
+            ticker,
+            meta=facts_meta,
+        )
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"edgar fetch failed for {ticker}: {exc}") from exc
+    return years, statements, cik, company_name, _ms(t_facts)
+
+
+def _fetch_dgs30_latest() -> tuple[float | None, str | None, float | None, float]:
+    from app import fred
+
+    t_dgs30 = time.perf_counter()
+    try:
+        latest = fred.latest_dgs30()
+        return (
+            float(latest["pct"]),
+            str(latest["as_of"]),
+            float(latest["rate"]),
+            _ms(t_dgs30),
+        )
+    except Exception:  # noqa: BLE001 - fail-soft: DGS30 is optional
+        return None, None, None, _ms(t_dgs30)
+
+
+def _fetch_quote_close(ticker: str) -> tuple[float | None, str | None, float]:
+    from app.quote import previous_close as fetch_previous_close
+
+    t_quote = time.perf_counter()
+    try:
+        quote = fetch_previous_close(ticker)
+        if quote:
+            as_of_q = quote.get("as_of")
+            return (
+                float(quote["price"]),
+                str(as_of_q) if as_of_q else None,
+                _ms(t_quote),
+            )
+    except Exception:  # noqa: BLE001, S110 - fail-soft: previous close is optional
+        pass
+    return None, None, _ms(t_quote)
+
+
 def analyze(
     ticker: str,
     *,
     prefer_fixture: bool = False,
     include_timings: bool = False,
+    _concurrent: bool = True,
 ) -> dict[str, Any]:
     ticker = ticker.upper().strip()
     if not ticker or len(ticker) > 8 or not ticker.replace(".", "").isalnum():
@@ -141,23 +196,33 @@ def analyze(
             out["timings"] = timings_data
         return out
 
-    from app import edgar, fred
+    from app import fred
 
     facts_meta: dict[str, Any] = {}
-    t_facts = time.perf_counter()
-    try:
-        years, statements, cik, company_name = edgar.statements_for_ticker(
+    if _concurrent:
+        pool = ThreadPoolExecutor(max_workers=3)
+        facts_fut = pool.submit(_fetch_edgar_facts, ticker, facts_meta)
+        dgs30_fut = pool.submit(_fetch_dgs30_latest)
+        quote_fut = pool.submit(_fetch_quote_close, ticker)
+        try:
+            years, statements, cik, company_name, facts_ms = facts_fut.result()
+            if not years:
+                raise ValueError(f"ticker found, no annual 10-K facts for {ticker}")
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        dgs30_pct, dgs30_as_of, dgs30_rate, dgs30_ms = dgs30_fut.result()
+        prev_close, prev_close_as_of, quote_ms = quote_fut.result()
+        pool.shutdown(wait=True)
+    else:
+        years, statements, cik, company_name, facts_ms = _fetch_edgar_facts(
             ticker,
-            meta=facts_meta,
+            facts_meta,
         )
-    except ValueError:
-        raise
-    except Exception as exc:
-        raise ValueError(f"edgar fetch failed for {ticker}: {exc}") from exc
-    facts_ms = _ms(t_facts)
-
-    if not years:
-        raise ValueError(f"ticker found, no annual 10-K facts for {ticker}")
+        if not years:
+            raise ValueError(f"ticker found, no annual 10-K facts for {ticker}")
+        dgs30_pct, dgs30_as_of, dgs30_rate, dgs30_ms = _fetch_dgs30_latest()
+        prev_close, prev_close_as_of, quote_ms = _fetch_quote_close(ticker)
 
     t_metrics = time.perf_counter()
     try:
@@ -175,33 +240,7 @@ def analyze(
     missing_ty = [str(y) for y in years if y not in treasury]
     if missing_ty:
         gap_note += f"; treasury missing: {','.join(missing_ty)}"
-
-    dgs30_pct: float | None = None
-    dgs30_as_of: str | None = None
-    dgs30_rate: float | None = None
-    try:
-        latest = fred.latest_dgs30()
-        dgs30_pct = float(latest["pct"])
-        dgs30_as_of = str(latest["as_of"])
-        dgs30_rate = float(latest["rate"])
-    except Exception:  # noqa: BLE001, S110 - fail-soft: DGS30 is optional
-        pass
-    metrics_part_ms = _ms(t_metrics)
-
-    prev_close: float | None = None
-    prev_close_as_of: str | None = None
-    t_quote = time.perf_counter()
-    try:
-        from app.quote import previous_close as fetch_previous_close
-
-        quote = fetch_previous_close(ticker)
-        if quote:
-            prev_close = float(quote["price"])
-            as_of_q = quote.get("as_of")
-            prev_close_as_of = str(as_of_q) if as_of_q else None
-    except Exception:  # noqa: BLE001, S110 - fail-soft: previous close is optional
-        pass
-    quote_ms = _ms(t_quote)
+    metrics_part_ms = round(dgs30_ms + _ms(t_metrics), 1)
 
     t_table = time.perf_counter()
     rows = build_table(years, statements, treasury, previous_close=prev_close)

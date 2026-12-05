@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ _CACHE_DIR = Path(__file__).resolve().parent.parent / ".cache" / "fred"
 _CACHE_PATH = _CACHE_DIR / "DGS30.json"
 _CACHE_TTL_S = 24 * 3600  # daily
 
+_lock = threading.Lock()
 _mem: tuple[float, dict[int, float], dict[str, Any] | None] | None = None
 
 
@@ -130,35 +132,36 @@ def _fetch_fred_csv() -> dict[str, float]:
 def _ensure_series(*, force: bool = False, need_latest: bool = False) -> tuple[dict[int, float], dict[str, Any] | None]:
     """Load or refresh DGS30 by_year (+ daily_latest when available)."""
     global _mem
-    now = time.time()
-    if not force and _mem and now - _mem[0] < _CACHE_TTL_S:
-        by_year, daily_latest = _mem[1], _mem[2]
-        if not need_latest or daily_latest is not None:
-            return dict(by_year), (dict(daily_latest) if daily_latest else None)
+    with _lock:
+        now = time.time()
+        if not force and _mem and now - _mem[0] < _CACHE_TTL_S:
+            by_year, daily_latest = _mem[1], _mem[2]
+            if not need_latest or daily_latest is not None:
+                return dict(by_year), (dict(daily_latest) if daily_latest else None)
 
-    if not force and _CACHE_PATH.is_file():
-        age = now - _CACHE_PATH.stat().st_mtime
-        if age < _CACHE_TTL_S:
-            try:
-                raw = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
-                by_year, daily_latest = _parse_cache_raw(raw)
-                if not need_latest or daily_latest is not None:
-                    _mem = (now, by_year, daily_latest)
-                    return dict(by_year), (dict(daily_latest) if daily_latest else None)
-                # Legacy by_year-only cache: fall through to refresh for real as_of.
-            except (json.JSONDecodeError, OSError, TypeError, ValueError):
-                pass
+        if not force and _CACHE_PATH.is_file():
+            age = now - _CACHE_PATH.stat().st_mtime
+            if age < _CACHE_TTL_S:
+                try:
+                    raw = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
+                    by_year, daily_latest = _parse_cache_raw(raw)
+                    if not need_latest or daily_latest is not None:
+                        _mem = (now, by_year, daily_latest)
+                        return dict(by_year), (dict(daily_latest) if daily_latest else None)
+                    # Legacy by_year-only cache: fall through to refresh for real as_of.
+                except (json.JSONDecodeError, OSError, TypeError, ValueError):
+                    pass
 
-    api_key = (os.environ.get("FRED_API_KEY") or "").strip()
-    if api_key:
-        daily = _fetch_fred_api(api_key)
-    else:
-        daily = _fetch_fred_csv()
-    by_year = _year_end_or_avg(daily)
-    daily_latest = _daily_latest_from(daily)
-    _write_cache(by_year, daily_latest)
-    _mem = (time.time(), by_year, daily_latest)
-    return dict(by_year), (dict(daily_latest) if daily_latest else None)
+        api_key = (os.environ.get("FRED_API_KEY") or "").strip()
+        if api_key:
+            daily = _fetch_fred_api(api_key)
+        else:
+            daily = _fetch_fred_csv()
+        by_year = _year_end_or_avg(daily)
+        daily_latest = _daily_latest_from(daily)
+        _write_cache(by_year, daily_latest)
+        _mem = (time.time(), by_year, daily_latest)
+        return dict(by_year), (dict(daily_latest) if daily_latest else None)
 
 
 def fetch_dgs30_by_year(*, force: bool = False) -> dict[int, float]:
