@@ -1,20 +1,21 @@
-# Monthly refresh of backend/data/sic_peers.json and backend/data/peer_metrics.json:
-# non-S&P peers by SEC SIC, ranked by latest annual revenue (#54), plus OE /
-# payback / leverage rows for those peers (#56). Opens a PR only when either
-# file changes. NO auto-merge: a human reviews peer changes and merges.
+# Monthly refresh of backend/data/us_taxonomy.json, backend/data/sic_peers.json,
+# and backend/data/peer_metrics.json:
+# US equity ICB taxonomy (#89), non-S&P peers by SEC SIC ranked by latest
+# annual revenue (#54), plus OE / payback / leverage rows for those peers (#56).
+# Opens a PR only when any file changes. NO auto-merge: a human reviews and merges.
 #
-# Two jobs, each with a 150 minute timeout. The SIC job downloads SEC
-# submissions and frames (rate-gated; skipped on a same-month cache hit) and
-# saves that cache before the metrics job starts. The metrics job restores
-# it and builds peer metrics, saving the facts/checkpoint cache after every
-# chunk of tickers so a killed run resumes. GITHUB_TOKEN PRs do not fire CI;
-# the reviewer re-runs checks (close/reopen or push) before merging.
+# Two jobs, each with a 150 minute timeout. The SIC job refreshes us_taxonomy,
+# downloads SEC submissions and frames (rate-gated; skipped on a same-month
+# cache hit), and saves that cache before the metrics job starts. The metrics
+# job restores it and builds peer metrics, saving the facts/checkpoint cache
+# after every chunk of tickers so a killed run resumes. GITHUB_TOKEN PRs do
+# not fire CI; the reviewer re-runs checks (close/reopen or push) before merging.
 
 name: SIC peers map refresh
 
 on:
   schedule:
-    - cron: "0 15 2 * *"
+    - cron: "0 13 1 * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -147,6 +148,14 @@ jobs:
           when: end
           step: restore SEC cache
 
+      - name: Regenerate taxonomy
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          args=()
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          uv run python -m app.us_taxonomy "${args[@]}" | tee /tmp/us-taxonomy.txt
+
       - name: resources start SIC pass
         if: always()
         uses: ./.github/actions/resources
@@ -198,7 +207,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sic-peers-map
-          path: backend/data/sic_peers.json
+          path: |
+            backend/data/us_taxonomy.json
+            backend/data/sic_peers.json
           if-no-files-found: error
           retention-days: 5
       - name: resources end upload SIC map
@@ -378,13 +389,20 @@ jobs:
           when: start
           step: peer metrics
       - name: Prepare peer metrics inputs
+        id: prep
         working-directory: backend
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$BASE"
           git show "origin/$BASE:backend/data/sic_peers.json" > /tmp/sic_peers.old.json
           git show "origin/$BASE:backend/data/peer_metrics.json" > data/peer_metrics.json
+          cp /tmp/sic-peers-map/us_taxonomy.json data/us_taxonomy.json
           cp /tmp/sic-peers-map/sic_peers.json data/sic_peers.json
+          if git diff --quiet "origin/$BASE" -- data/us_taxonomy.json; then
+            echo "tax_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tax_changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build peer metrics
         id: gen
         uses: ./.github/actions/peer-metrics
@@ -426,10 +444,11 @@ jobs:
           when: start
           step: open PR
       - name: Open PR if changed
-        if: steps.gen.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        if: (steps.gen.outputs.changed == 'true' || steps.prep.outputs.tax_changed == 'true') && env.DRY_RUN != 'true'
         run: |
           set -euo pipefail
           branch="bot/sic-peers-$BASE"
+          cp backend/data/us_taxonomy.json /tmp/us_taxonomy.new.json
           cp backend/data/sic_peers.json /tmp/sic_peers.new.json
           cp backend/data/peer_metrics.json /tmp/peer_metrics.new.json
           git fetch --no-tags origin "$BASE"
@@ -437,14 +456,15 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git reset --hard
           git checkout -B "$branch" "origin/$BASE"
+          cp /tmp/us_taxonomy.new.json backend/data/us_taxonomy.json
           cp /tmp/sic_peers.new.json backend/data/sic_peers.json
           cp /tmp/peer_metrics.new.json backend/data/peer_metrics.json
-          git add backend/data/sic_peers.json backend/data/peer_metrics.json
+          git add backend/data/us_taxonomy.json backend/data/sic_peers.json backend/data/peer_metrics.json
           if git diff --cached --quiet; then
             echo "nothing to commit"
             exit 0
           fi
-          git commit -m "chore(data): refresh SEC SIC peers map and peer metrics"
+          git commit -m "chore(data): refresh US taxonomy, SEC SIC peers map, and peer metrics"
           git push --force origin "HEAD:refs/heads/$branch"
           {
             echo "Automated monthly refresh (#54, #56). Review peer / metrics changes before merging; no auto-merge."

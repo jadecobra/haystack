@@ -1,12 +1,12 @@
-# Monthly refresh of backend/data/us_taxonomy.json and backend/data/sic_peers.json (#89).
+# Manual refresh of backend/data/us_taxonomy.json, backend/data/sic_peers.json,
+# and backend/data/peer_metrics.json (#89, #153). Monthly scheduled refresh runs
+# in sic-peers.yml so taxonomy, SIC peers, and peer metrics stay in sync.
 # NO auto-merge: a human reviews and merges. GITHUB_TOKEN PRs do not trigger CI;
 # the reviewer re-runs checks (close/reopen or push) before merging.
 
 name: US ICB taxonomy refresh
 
 on:
-  schedule:
-    - cron: "0 13 1 * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -28,10 +28,12 @@ concurrency:
 jobs:
   refresh:
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.gen.outputs.changed }}
+      month: ${{ steps.sec-month.outputs.month }}
     env:
       BASE: ${{ inputs.base || 'main' }}
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
@@ -48,6 +50,9 @@ jobs:
       - name: Install backend
         working-directory: backend
         run: uv sync
+      - name: SEC cache month
+        id: sec-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - name: Regenerate taxonomy
         id: gen
         working-directory: backend
@@ -63,6 +68,18 @@ jobs:
         run: |
           set -euo pipefail
           uv run python -m app.sic_peers --rerank-only --skip-metrics | tee /tmp/us-taxonomy-rerank.txt
+      - name: Upload taxonomy and SIC map
+        if: steps.gen.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: us-taxonomy-data
+          path: |
+            backend/data/us_taxonomy.json
+            backend/data/sic_peers.json
+            /tmp/us-taxonomy.txt
+            /tmp/us-taxonomy-rerank.txt
+          if-no-files-found: error
+          retention-days: 5
       - name: Summary
         run: |
           {
@@ -75,33 +92,103 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Open PR if changed
-        if: steps.gen.outputs.changed == 'true' && env.DRY_RUN != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+  peer-metrics:
+    needs: refresh
+    if: needs.refresh.outputs.changed == 'true' && !inputs.dry_run
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      BASE: ${{ inputs.base || 'main' }}
+      DRY_RUN: "false"
+      GH_TOKEN: ${{ github.token }}
+      SIC_PEERS_FACTS_CACHE_PREFIX: sic-peers-facts-${{ needs.refresh.outputs.month }}-${{ github.run_id }}
+      SIC_PEERS_FACTS_CACHE_FINAL: sic-peers-facts-${{ needs.refresh.outputs.month }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BASE }}
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install backend
+        working-directory: backend
+        run: uv sync
+      - name: Install peer metrics action deps
+        run: npm install --prefix .github/actions/peer-metrics @actions/cache@6
+      - name: Restore peer metrics cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            backend/.cache/companyfacts
+            backend/.cache/quotes
+            backend/.cache/peer_metrics_ckpt
+            backend/.cache/fred
+          key: sic-peers-facts-${{ needs.refresh.outputs.month }}
+          restore-keys: |
+            sic-peers-facts-${{ needs.refresh.outputs.month }}-
+      - name: Download taxonomy and SIC map
+        uses: actions/download-artifact@v8
+        with:
+          name: us-taxonomy-data
+          path: /tmp/us-taxonomy-data
+      - name: Prepare peer metrics inputs
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BASE"
+          git show "origin/$BASE:backend/data/sic_peers.json" > /tmp/sic_peers.old.json
+          git show "origin/$BASE:backend/data/peer_metrics.json" > data/peer_metrics.json
+          cp /tmp/us-taxonomy-data/us_taxonomy.json data/us_taxonomy.json
+          cp /tmp/us-taxonomy-data/sic_peers.json data/sic_peers.json
+      - name: Build peer metrics
+        uses: ./.github/actions/peer-metrics
+        with:
+          base: ${{ env.BASE }}
+          dry_run: "false"
+      - name: Open PR
         run: |
           set -euo pipefail
           branch="bot/us-taxonomy-$BASE"
+          cp backend/data/us_taxonomy.json /tmp/us_taxonomy.new.json
+          cp backend/data/sic_peers.json /tmp/sic_peers.new.json
+          cp backend/data/peer_metrics.json /tmp/peer_metrics.new.json
+          git fetch --no-tags origin "$BASE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
-          git add backend/data/us_taxonomy.json backend/data/sic_peers.json
+          git reset --hard
+          git checkout -B "$branch" "origin/$BASE"
+          cp /tmp/us_taxonomy.new.json backend/data/us_taxonomy.json
+          cp /tmp/sic_peers.new.json backend/data/sic_peers.json
+          cp /tmp/peer_metrics.new.json backend/data/peer_metrics.json
+          git add backend/data/us_taxonomy.json backend/data/sic_peers.json backend/data/peer_metrics.json
           if git diff --cached --quiet; then
             echo "nothing to commit"
             exit 0
           fi
-          git commit -m "chore(data): refresh US ICB taxonomy from NASDAQ screener"
+          git commit -m "chore(data): refresh US ICB taxonomy, SIC peers, and peer metrics"
           git push --force origin "HEAD:refs/heads/$branch"
           {
-            echo "Automated monthly refresh of US equity ICB classifications from NASDAQ Screener and offline re-ranking of non-S&P peers (#89). Review diff before merging; no auto-merge."
+            echo "Automated refresh of US equity ICB classifications from NASDAQ Screener, offline re-ranking of non-S&P peers (#89), and peer metrics (#153). Review diff before merging; no auto-merge."
             echo
             echo "GITHUB_TOKEN PRs do not trigger CI: close/reopen this PR."
             echo
             echo '```'
-            cat /tmp/us-taxonomy.txt
-            if [ -f /tmp/us-taxonomy-rerank.txt ]; then
+            cat /tmp/us-taxonomy-data/us-taxonomy.txt
+            if [ -f /tmp/us-taxonomy-data/us-taxonomy-rerank.txt ]; then
               echo "---"
-              cat /tmp/us-taxonomy-rerank.txt
+              cat /tmp/us-taxonomy-data/us-taxonomy-rerank.txt
+            fi
+            if [ -f /tmp/sic-peers.txt ]; then
+              echo "---"
+              cat /tmp/sic-peers.txt
             fi
             echo '```'
           } > /tmp/pr-body.md
