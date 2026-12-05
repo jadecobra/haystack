@@ -2351,6 +2351,12 @@ def map_companyfacts_to_statements(
     revenue = _series_for_tags(us_gaap, TAG_PREFS["revenue"], short_context_annual=True)
     net_income = _series_for_tags(us_gaap, TAG_PREFS["net_income"])
     equity = _series_for_tags(us_gaap, TAG_PREFS["equity"])
+    stockholders_equity = _series_for_tags(us_gaap, ["StockholdersEquity"])
+    goodwill = _series_for_tags(us_gaap, ["Goodwill"])
+    intangibles_ex_goodwill = _series_for_tags(
+        us_gaap, ["IntangibleAssetsNetExcludingGoodwill"]
+    )
+    preferred_stock = _series_for_tags(us_gaap, ["PreferredStockValue"])
     assets = _series_for_tags(us_gaap, TAG_PREFS["assets"])
     cash_source: dict[int, str] = {}
     cash = _series_for_tags(us_gaap, TAG_PREFS["cash"], source=cash_source)
@@ -2411,6 +2417,10 @@ def map_companyfacts_to_statements(
         row["dividends_per_share"] = dividends_per_share.get(y)
         row["cash_tag"] = cash_source.get(y)
         row["shares_basis_date"] = share_basis_dates.get(y)
+        row["stockholders_equity"] = stockholders_equity.get(y)
+        row["goodwill"] = goodwill.get(y)
+        row["intangibles_ex_goodwill"] = intangibles_ex_goodwill.get(y)
+        row["preferred_stock"] = preferred_stock.get(y)
         statements[y] = row
     return years, statements
 

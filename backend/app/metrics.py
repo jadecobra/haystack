@@ -19,8 +19,15 @@ LOCKED_GROUPS: list[dict[str, Any]] = [
             "Dividends per Share / Last Close Price",
             "Net Income per Share / Last Close Price",
             "Equity per Share / Last Close Price",
+            "Net Tangible Asset Value per Share / Last Close Price",
             "Assets per Share / Last Close Price",
             "Revenue per Share / Last Close Price",
+            "Last Close Price / Owner Earnings per Share",
+            "Last Close Price / Cash per Share",
+            "Last Close Price / Net Income per Share",
+            "Last Close Price / Equity per Share",
+            "Last Close Price / Assets per Share",
+            "Last Close Price / Revenue per Share",
         ],
     },
     {
@@ -63,6 +70,7 @@ LOCKED_GROUPS: list[dict[str, Any]] = [
             "Dividends per Share",
             "Net Income per Share",
             "Equity per Share",
+            "Net Tangible Asset Value per Share",
             "Assets per Share",
             "Revenue per Share",
             "Liabilities per Share",
@@ -90,7 +98,17 @@ def groups_payload() -> list[dict[str, Any]]:
         for g in LOCKED_GROUPS
     ]
 
-SCHEMA_VERSION = "8"
+SCHEMA_VERSION = "9"
+
+# Balance-sheet tags for net tangible asset value. A missing component tag is 0.
+# A missing StockholdersEquity tag blanks the year. sources.py names the tag in gaps.
+NTAV_COMPONENT_TAGS = (
+    ("goodwill", "Goodwill"),
+    ("intangibles_ex_goodwill", "IntangibleAssetsNetExcludingGoodwill"),
+    ("preferred_stock", "PreferredStockValue"),
+)
+NTAV_EQUITY_KEY = "stockholders_equity"
+NTAV_EQUITY_TAG = "StockholdersEquity"
 
 _PERCENT_GROUP_IDS = frozenset({"net_income", "owner_earnings", "payout"})
 PERCENT_LABELS = frozenset(
@@ -178,6 +196,7 @@ def compute_year(
     ni_ps = _ratio(ni, shares)
     assets_ps = _ratio(s["assets"], shares)
     equity_ps = _ratio(s["equity"], shares)
+    ntav_ps = _net_tangible_asset_value_per_share(stmt, shares)
     ty = _num(treasury_yield)
     close = _num(previous_close)
     return {
@@ -198,6 +217,13 @@ def compute_year(
         "Net Income per Share / Last Close Price": _ratio(ni_ps, close),
         "Assets per Share / Last Close Price": _ratio(assets_ps, close),
         "Equity per Share / Last Close Price": _ratio(equity_ps, close),
+        "Net Tangible Asset Value per Share / Last Close Price": _ratio(ntav_ps, close),
+        "Last Close Price / Owner Earnings per Share": _ratio(close, oe_ps),
+        "Last Close Price / Cash per Share": _ratio(close, cash_ps),
+        "Last Close Price / Net Income per Share": _ratio(close, ni_ps),
+        "Last Close Price / Equity per Share": _ratio(close, equity_ps),
+        "Last Close Price / Assets per Share": _ratio(close, assets_ps),
+        "Last Close Price / Revenue per Share": _ratio(close, revenue_ps),
         "Dividends / Net Income": _ratio(div, ni),
         "Dividends / Owner Earnings": _ratio(div, owner_earnings),
         "Dividends / Equity": _ratio(div, s["equity"]),
@@ -208,6 +234,7 @@ def compute_year(
         "Owner Earnings per Share": oe_ps,
         "Dividends per Share": div_ps,
         "Equity per Share": equity_ps,
+        "Net Tangible Asset Value per Share": ntav_ps,
         "Assets per Share": assets_ps,
         "Cash per Share": cash_ps,
         "Liabilities per Share": _ratio(s["total_liabilities"], shares),
@@ -216,10 +243,38 @@ def compute_year(
     }
 
 
+def _net_tangible_asset_value_per_share(
+    stmt: dict[str, Any],
+    shares: float | None,
+) -> float | None:
+    """StockholdersEquity minus goodwill, other intangibles, and preferred, per share.
+
+    Keys omitted entirely (fixture rows) leave the year blank. A present null
+    component tag counts as 0. A null StockholdersEquity blanks the year.
+    """
+    if NTAV_EQUITY_KEY not in stmt:
+        return None
+    equity = _num(stmt.get(NTAV_EQUITY_KEY))
+    if equity is None:
+        return None
+    tangible = equity
+    for key, _tag in NTAV_COMPONENT_TAGS:
+        if key not in stmt:
+            return None
+        tangible -= _num(stmt.get(key)) or 0.0
+    return _ratio(tangible, shares)
+
+
 def _fmt_yield(value: float | None) -> str:
     if value is None:
         return "—"
     return f"{value * 100:.2f}%"
+
+
+def _fmt_multiple(value: float | None) -> str:
+    if value is None:
+        return "—"
+    return f"{value:.2f}x"
 
 
 CLOSE_YIELD_LABELS = {
@@ -230,12 +285,24 @@ CLOSE_YIELD_LABELS = {
     "Net Income per Share / Last Close Price",
     "Assets per Share / Last Close Price",
     "Equity per Share / Last Close Price",
+    "Net Tangible Asset Value per Share / Last Close Price",
+}
+
+PRICE_MULTIPLE_LABELS = {
+    "Last Close Price / Owner Earnings per Share",
+    "Last Close Price / Cash per Share",
+    "Last Close Price / Net Income per Share",
+    "Last Close Price / Equity per Share",
+    "Last Close Price / Assets per Share",
+    "Last Close Price / Revenue per Share",
 }
 
 
 def format_cell(label: str, value: float | None) -> str:
     if label in CLOSE_YIELD_LABELS:
         return _fmt_yield(value)
+    if label in PRICE_MULTIPLE_LABELS:
+        return _fmt_multiple(value)
     if label in PERCENT_LABELS:
         return _fmt_pct(value)
     if label == "Shares Outstanding":

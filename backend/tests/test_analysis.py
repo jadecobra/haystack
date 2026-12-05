@@ -22,7 +22,13 @@ from app.sources import analyze
 
 class TestMetrics(unittest.TestCase):
     def test_locked_labels_include_treasury(self):
-        self.assertEqual(len(LOCKED_LABELS), 32)
+        self.assertEqual(len(LOCKED_LABELS), 40)
+        self.assertIn("Net Tangible Asset Value per Share", LOCKED_LABELS)
+        self.assertIn(
+            "Net Tangible Asset Value per Share / Last Close Price", LOCKED_LABELS
+        )
+        self.assertIn("Last Close Price / Owner Earnings per Share", LOCKED_LABELS)
+        self.assertIn("Last Close Price / Revenue per Share", LOCKED_LABELS)
         self.assertIn("Shares Outstanding", LOCKED_LABELS)
         self.assertIn("Owner Earnings / Last Close Price", LOCKED_LABELS)
         self.assertIn(TREASURY_LABEL, LOCKED_LABELS)
@@ -57,7 +63,7 @@ class TestMetrics(unittest.TestCase):
         self.assertAlmostEqual(year[TREASURY_LABEL], 40.0)
         self.assertAlmostEqual(year["30 Year Treasury (DGS30)"], 0.05)
         rows = build_table([2024], {2024: stmt}, {2024: 0.05}, previous_close=100.0)
-        self.assertEqual(len(rows), 32)
+        self.assertEqual(len(rows), 40)
         self.assertEqual(rows[0]["metric"], "Owner Earnings / Last Close Price")
         self.assertEqual(rows[0]["values"]["2024"], "2.00%")
         self.assertAlmostEqual(rows[0]["raw"]["2024"], 0.02)
@@ -120,6 +126,82 @@ class TestMetrics(unittest.TestCase):
         yield_row = next(r for r in rows if r["metric"] == "Owner Earnings / Last Close Price")
         self.assertEqual(yield_row["values"]["2024"], "—")
 
+    def _ntav_stmt(self, **overrides: float | None) -> dict[str, float | None]:
+        stmt: dict[str, float | None] = {
+            "revenue": 100,
+            "net_income": 10,
+            "equity": 50,
+            "assets": 200,
+            "total_liabilities": 150,
+            "debt": 40,
+            "owner_earnings": 20,
+            "dividends": 5,
+            "shares": 10,
+            "cash": 8,
+            "stockholders_equity": 50,
+            "goodwill": 10,
+            "intangibles_ex_goodwill": 5,
+            "preferred_stock": 5,
+        }
+        stmt.update(overrides)
+        return stmt
+
+    def test_net_tangible_asset_value_normal_year(self):
+        year = compute_year(self._ntav_stmt(), 0.05, previous_close=100.0)
+        self.assertAlmostEqual(year["Net Tangible Asset Value per Share"], 3.0)
+        self.assertAlmostEqual(
+            year["Net Tangible Asset Value per Share / Last Close Price"], 0.03
+        )
+        self.assertAlmostEqual(year["Last Close Price / Owner Earnings per Share"], 50.0)
+        self.assertAlmostEqual(year["Last Close Price / Cash per Share"], 125.0)
+        self.assertAlmostEqual(year["Last Close Price / Net Income per Share"], 100.0)
+        self.assertAlmostEqual(year["Last Close Price / Equity per Share"], 20.0)
+        self.assertAlmostEqual(year["Last Close Price / Assets per Share"], 5.0)
+        self.assertAlmostEqual(year["Last Close Price / Revenue per Share"], 10.0)
+        rows = build_table([2024], {2024: self._ntav_stmt()}, {2024: 0.05}, previous_close=100.0)
+        ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
+        self.assertEqual(ntav["values"]["2024"], "$3.00")
+        multiple = next(
+            r for r in rows if r["metric"] == "Last Close Price / Owner Earnings per Share"
+        )
+        self.assertEqual(multiple["values"]["2024"], "50.00x")
+
+    def test_net_tangible_asset_value_missing_goodwill_is_zero(self):
+        year = compute_year(
+            self._ntav_stmt(goodwill=None), 0.05, previous_close=100.0
+        )
+        self.assertAlmostEqual(year["Net Tangible Asset Value per Share"], 4.0)
+
+    def test_net_tangible_asset_value_missing_equity_is_blank(self):
+        year = compute_year(
+            self._ntav_stmt(stockholders_equity=None), 0.05, previous_close=100.0
+        )
+        self.assertIsNone(year["Net Tangible Asset Value per Share"])
+        self.assertIsNone(year["Net Tangible Asset Value per Share / Last Close Price"])
+        rows = build_table(
+            [2024],
+            {2024: self._ntav_stmt(stockholders_equity=None)},
+            {2024: 0.05},
+            previous_close=100.0,
+        )
+        ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
+        self.assertEqual(ntav["values"]["2024"], "—")
+
+    def test_net_tangible_asset_value_negative_stays_negative(self):
+        year = compute_year(
+            self._ntav_stmt(stockholders_equity=10, goodwill=30),
+            0.05,
+            previous_close=100.0,
+        )
+        self.assertAlmostEqual(year["Net Tangible Asset Value per Share"], -3.0)
+        rows = build_table(
+            [2024],
+            {2024: self._ntav_stmt(stockholders_equity=10, goodwill=30)},
+            previous_close=100.0,
+        )
+        ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
+        self.assertEqual(ntav["values"]["2024"], "-$3.00")
+
 
 class TestAnalysis(unittest.TestCase):
     def setUp(self):
@@ -163,7 +245,7 @@ class TestAnalysis(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             body = response.json()
             self.assertEqual(body["ticker"], "AAPL")
-            self.assertEqual(len(body["rows"]), 32)
+            self.assertEqual(len(body["rows"]), 40)
             self.assertEqual([r["metric"] for r in body["rows"]], LOCKED_LABELS)
             self.assertIn("raw", body["rows"][0])
             self.assertNotIn("timings", body)
@@ -279,7 +361,7 @@ class TestAnalysis(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["schema_version"], SCHEMA_VERSION)
         self.assertEqual(body["labels"], LOCKED_LABELS)
-        self.assertEqual(body["row_count"], 32)
+        self.assertEqual(body["row_count"], 40)
         self.assertEqual(len(body["groups"]), 6)
         flat = [label for g in body["groups"] for label in g["labels"]]
         self.assertEqual(flat, LOCKED_LABELS)
@@ -290,7 +372,7 @@ class TestSourcesFixture(unittest.TestCase):
         payload = analyze("AAPL", prefer_fixture=True)
         self.assertEqual(payload["source"], "fixture")
         self.assertEqual(payload["company_name"], "Apple Inc.")
-        self.assertEqual(len(payload["rows"]), 32)
+        self.assertEqual(len(payload["rows"]), 40)
         self.assertEqual(payload["previous_close"], 100.0)
         self.assertIn("raw", payload["rows"][0])
         self.assertNotIn("timings", payload)
@@ -298,6 +380,46 @@ class TestSourcesFixture(unittest.TestCase):
             r for r in payload["rows"] if r["metric"] == "Owner Earnings / Last Close Price"
         )
         self.assertNotEqual(yield_row["values"][payload["years"][0]], "—")
+
+    def test_ntav_gap_names_missing_tags(self):
+        statement = {
+            "revenue": 1,
+            "net_income": 1,
+            "equity": 1,
+            "assets": 1,
+            "total_liabilities": 1,
+            "debt": 1,
+            "owner_earnings": 1,
+            "dividends": 1,
+            "shares": 1,
+            "cash": 1,
+            "stockholders_equity": None,
+            "goodwill": None,
+            "intangibles_ex_goodwill": 0,
+            "preferred_stock": 1,
+        }
+        with (
+            mock.patch(
+                "app.edgar.statements_for_ticker",
+                return_value=([2024], {2024: statement}, "1", "Co"),
+            ),
+            mock.patch("app.fred.treasury_for_years", return_value={2024: 0.04}),
+            mock.patch("app.fred.latest_dgs30", side_effect=RuntimeError("no fred")),
+            mock.patch(
+                "app.quote.previous_close",
+                return_value={"price": 10, "as_of": "2024-01-01"},
+            ),
+        ):
+            payload = analyze("ZZZ", prefer_fixture=False)
+        message = payload["message"]
+        self.assertIn("StockholdersEquity", message)
+        self.assertIn("Goodwill", message)
+        self.assertNotIn("IntangibleAssetsNetExcludingGoodwill", message)
+        self.assertNotIn("PreferredStockValue", message)
+        ntav = next(
+            r for r in payload["rows"] if r["metric"] == "Net Tangible Asset Value per Share"
+        )
+        self.assertEqual(ntav["values"]["2024"], "—")
 
     def test_analyze_fixture_timings(self):
         payload = analyze("AAPL", prefer_fixture=True, include_timings=True)

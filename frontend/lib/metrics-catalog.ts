@@ -84,6 +84,12 @@ const CATALOG: MetricDocDraft[] = [
     meaning: "Book equity per share compared with the latest closing share price.",
   },
   {
+    label: "Net Tangible Asset Value per Share / Last Close Price",
+    formula: "(Net tangible asset value ÷ Shares) ÷ Last Close Price",
+    meaning:
+      "Tangible book value per share compared with the latest closing share price. Net tangible asset value is stockholders' equity minus goodwill, other intangible assets, and preferred stock.",
+  },
+  {
     label: "Assets per Share / Last Close Price",
     formula: "(Assets ÷ Shares) ÷ Last Close Price",
     meaning: "Assets per share compared with the latest closing share price.",
@@ -92,6 +98,36 @@ const CATALOG: MetricDocDraft[] = [
     label: "Revenue per Share / Last Close Price",
     formula: "(Revenue ÷ Shares) ÷ Last Close Price",
     meaning: "Revenue per share compared with the latest closing share price.",
+  },
+  {
+    label: "Last Close Price / Owner Earnings per Share",
+    formula: "Last Close Price ÷ (Owner Earnings ÷ Shares)",
+    meaning: "How many years of owner earnings the latest closing price represents.",
+  },
+  {
+    label: "Last Close Price / Cash per Share",
+    formula: "Last Close Price ÷ (Cash ÷ Shares)",
+    meaning: "Latest closing price compared with cash per share.",
+  },
+  {
+    label: "Last Close Price / Net Income per Share",
+    formula: "Last Close Price ÷ (Net Income ÷ Shares)",
+    meaning: "Latest closing price compared with net income per share (earnings per share).",
+  },
+  {
+    label: "Last Close Price / Equity per Share",
+    formula: "Last Close Price ÷ (Equity ÷ Shares)",
+    meaning: "Latest closing price compared with book equity per share.",
+  },
+  {
+    label: "Last Close Price / Assets per Share",
+    formula: "Last Close Price ÷ (Assets ÷ Shares)",
+    meaning: "Latest closing price compared with assets per share.",
+  },
+  {
+    label: "Last Close Price / Revenue per Share",
+    formula: "Last Close Price ÷ (Revenue ÷ Shares)",
+    meaning: "Latest closing price compared with revenue per share.",
   },
   {
     label: "Net Income / Equity",
@@ -182,6 +218,13 @@ const CATALOG: MetricDocDraft[] = [
     label: "Equity per Share",
     formula: "Equity ÷ Shares",
     meaning: "Book equity on a per-share basis.",
+  },
+  {
+    label: "Net Tangible Asset Value per Share",
+    formula:
+      "(StockholdersEquity − Goodwill − IntangibleAssetsNetExcludingGoodwill − PreferredStockValue) ÷ Shares",
+    meaning:
+      "Tangible book value per share. A missing goodwill, other-intangibles, or preferred-stock tag counts as zero and is named in the data-gap note. A missing stockholders' equity tag leaves the year blank.",
   },
   {
     label: "Assets per Share",

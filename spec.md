@@ -19,7 +19,18 @@ Users type a ticker and see available annual years of ratios and per-share metri
 - **Multi-class issuers (#53).** SEC companyfacts omits dimensional (per-class) XBRL facts, so issuers that tag share counts only per class of stock have no share count there. For issuers in `backend/data/share_classes.json` (BRK.B, V, BKR, ERIE, STZ), per-class counts are read from each 10-K's own XBRL instance (EDGAR submissions → accession → instance) by `longmuch share-classes-refresh` into `backend/data/share_class_counts.json` (accession provenance; refreshed by the nightly screen job; never fetched at request time). Shares are traded-class equivalents. The first choice is the traded class's diluted weighted-average count. Other classes are added at their per-class basic count (else their cover count) × ratio, unless the filer's diluted count is already as-converted (`true`, or `auto`: true when diluted ≥ basic traded + converted others, so not in anti-dilutive loss years). With no diluted count, use the dei cover-page counts per class × ratio. Every ratio cites the filing. A class without a ratio leaves the year blank with the reason. These counts only fill years companyfacts left blank.
 - **Post-filing stock splits (#139).** Post-filing splits are fetched via a fallback chain — Yahoo `query1`, then Yahoo `query2` (`events=splits`, normalizing dotted tickers like `BRK.B` → `BRK-B`), then CNBC `EventData` (`split_ex_date`, `split_factor`, excluding future splits beyond three days out) — cached 24h on disk per ticker and fail-soft to stale cache or no adjustment. Each statement year carries a per-year `shares_basis_date` reflecting its share count's own filing or restatement date in `companyfacts` (or the 10-K cover date for `share_classes`), so non-restating 10-Qs do not suppress splits after the 10-K. Only splits with an ex-date strictly after `shares_basis_date` apply; once a subsequent filing restates on the new basis, `companyfacts` restatements keep being handled by the basis-jump logic without double-adjusting. For applicable post-filing splits, statement `shares` are multiplied by the combined split ratio and any reported `dividends_per_share` override is divided by it, leaving dollar totals unchanged.
 - FRED series DGS30 (30-year Treasury).
-- Previous close from Yahoo, then NASDAQ. The same last close is used for every year column in rows that divide by Last Close Price.
+- Previous close from Yahoo, then NASDAQ. The same last close is used for every year column in rows that divide by Last Close Price, and in the price-multiple rows that divide that close by a per-share figure.
+
+**Net tangible asset value.** Book equity after subtracting goodwill, other intangible assets, and preferred stock.
+
+```
+NTAV = StockholdersEquity − Goodwill − IntangibleAssetsNetExcludingGoodwill − PreferredStockValue
+NTAV per share = NTAV ÷ the same share count as Equity per Share
+```
+
+Each of Goodwill, IntangibleAssetsNetExcludingGoodwill, and PreferredStockValue is 0 when that tag is absent for the year. The analyze message names the year and the missing tag. If StockholdersEquity is absent, that year is blank and the message names StockholdersEquity. A negative NTAV is shown as negative. The row `Net Tangible Asset Value per Share / Last Close Price` divides that per-share value by the same last close as the other yield rows.
+
+**Price multiples.** Last close divided by owner earnings, cash, net income, equity, assets, and revenue, each already on a per-share basis. Net income per share is the EPS denominator. A missing price or a missing or zero denominator leaves the cell blank. These rows do not change owner-earnings yield.
 
 **Owner earnings.** Cash after maintenance reinvestment, before allocation. Internal field name is `owner_earnings`.
 
@@ -36,8 +47,15 @@ OCF is the reported operating-cash tag when present. If missing: `ΔCash − CFI
 - Dividends per Share / Last Close Price
 - Net Income per Share / Last Close Price
 - Equity per Share / Last Close Price
+- Net Tangible Asset Value per Share / Last Close Price
 - Assets per Share / Last Close Price
 - Revenue per Share / Last Close Price
+- Last Close Price / Owner Earnings per Share
+- Last Close Price / Cash per Share
+- Last Close Price / Net Income per Share
+- Last Close Price / Equity per Share
+- Last Close Price / Assets per Share
+- Last Close Price / Revenue per Share
 - Net Income / Equity
 - Net Income / Assets
 - Net Income / Revenue
@@ -56,6 +74,7 @@ OCF is the reported operating-cash tag when present. If missing: `ΔCash − CFI
 - Dividends per Share
 - Net Income per Share
 - Equity per Share
+- Net Tangible Asset Value per Share
 - Assets per Share
 - Revenue per Share
 - Liabilities per Share
