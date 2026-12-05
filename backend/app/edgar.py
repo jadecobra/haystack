@@ -495,8 +495,11 @@ def _later_10k_comparatives(entries: list[dict[str, Any]]) -> dict[int, float]:
         label = fiscal_year_label(end_date)
         if label >= filing_year:
             continue
+        val = entry.get("val")
+        if val is None:
+            continue
         try:
-            num = float(entry.get("val"))
+            num = float(val)
         except (TypeError, ValueError):
             continue
         grouped[label].append(
