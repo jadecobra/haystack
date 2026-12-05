@@ -12,6 +12,9 @@ from app.classification import OE_BASIS_FINANCIAL, classify, is_financial_compan
 from app.metrics import (
     FIELDS,
     LOCKED_LABELS,
+    NTAV_COMPONENT_TAGS,
+    NTAV_EQUITY_KEY,
+    NTAV_EQUITY_TAG,
     SCHEMA_VERSION,
     TREASURY_LABEL,
     build_table,
@@ -169,6 +172,11 @@ def analyze(
     for y in years:
         stmt = statements.get(y) or {}
         missing = [f for f in FIELDS if stmt.get(f) is None]
+        if NTAV_EQUITY_KEY in stmt and stmt.get(NTAV_EQUITY_KEY) is None:
+            missing.append(NTAV_EQUITY_TAG)
+        for key, tag in NTAV_COMPONENT_TAGS:
+            if key in stmt and stmt.get(key) is None:
+                missing.append(tag)
         if missing:
             gaps.append(f"{y}: {','.join(missing)}")
     gap_note = f"; gaps: {'; '.join(gaps)}" if gaps else ""

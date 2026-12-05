@@ -1,6 +1,6 @@
 # Backend contract
 
-GET `/contract` returns `schema_version` (`"8"`), `groups` (six section titles), and the locked metric labels (32 rows, including Owner Earnings / Last Close Price and the per-share / last-close yields) so agents can assert table shape without scraping docs.
+GET `/contract` returns `schema_version` (`"9"`), `groups` (six section titles), and the locked metric labels (40 rows, including Owner Earnings / Last Close Price, net tangible asset value per share, and the last-close price multiples) so agents can assert table shape without scraping docs.
 
 ## Sub-features
 
