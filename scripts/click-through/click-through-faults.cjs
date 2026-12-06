@@ -89,6 +89,10 @@ function pageHtml(kind, fault) {
     ${screenAlert}
     ${screenFetch}
     <span data-testid="screen-oe-yield">3.1%</span>`;
+  const sectors = `
+    <h1>Top by GICS sector</h1>
+    ${Array.from({ length: 11 }, (_, i) => `<a data-testid="sector-top-group-link" href="/sector/communication-services">Sector ${i + 1}</a>`).join("")}
+    <a data-testid="sector-top-ticker-link" href="/AAPL">AAPL</a>`;
   const docs = `<h1>How metrics are calculated</h1><p>Primer</p>`;
   const invalidFetch =
     fault === 'invalid-ticker-500' || fault === 'invalid-ticker-missing'
@@ -111,6 +115,7 @@ function pageHtml(kind, fault) {
   else if (kind === 'sector-missing') {
     body = `<h1>Sector comparison</h1><p role="alert" data-testid="sector-table-missing">No S&P 500 sector or sub-industry matches this page.</p>${nav}`;
   } else if (kind === 'screen') body = `${screen}${nav}`;
+  else if (kind === 'sectors') body = `${sectors}${nav}`;
   else if (kind === 'docs') body = `${docs}${nav}`;
   else if (kind === 'missing-form') body = `${logo}${nav}`;
   else body = `${logo}${nav}`;
@@ -172,6 +177,7 @@ function install(fault, state) {
         kind = 'sector-missing';
       } else if (pathname.startsWith('/sector/')) kind = fault === 'broken-link' ? 'missing' : 'sector';
       else if (pathname === '/screen') kind = 'screen';
+      else if (pathname === '/sectors') kind = 'sectors';
       else if (pathname === '/docs') kind = fault === 'broken-link' ? 'missing' : 'docs';
       else if (pathname === '/' && fault === 'missing-element') kind = 'missing-form';
       if (fault === 'broken-link' && (pathname === '/docs' || pathname.startsWith('/sector/'))) {

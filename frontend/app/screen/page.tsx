@@ -202,6 +202,10 @@ function ScreenPageInner() {
     <PageShell maxWidth="wide" textAlign="start">
       <p className="mb-6 text-sm text-zinc-500">
         <TextLink href="/">Back to LongMuch</TextLink>
+        {" · "}
+        <TextLink href={activeIndex === "sp1500" ? "/sectors?index=sp1500" : "/sectors"}>
+          Top by sector
+        </TextLink>
       </p>
       <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">{heading}</h1>
       <div
@@ -353,6 +357,8 @@ function ScreenFallback() {
     <PageShell maxWidth="wide" textAlign="start">
       <p className="mb-6 text-sm text-zinc-500">
         <TextLink href="/">Back to LongMuch</TextLink>
+        {" · "}
+        <TextLink href="/sectors">Top by sector</TextLink>
       </p>
       <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">
         S&P 500 owner-earnings yield
