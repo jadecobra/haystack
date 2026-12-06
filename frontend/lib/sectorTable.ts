@@ -415,6 +415,35 @@ export function groupRows(
   return { level, name, sector, total: members.length, rows: shown };
 }
 
+export type SectorTopEntry = {
+  sector: string;
+  href: string;
+  total: number;
+  top: SectorRow | null;
+};
+
+/**
+ * Top name per GICS sector, using the same conservative OE yield sort as /sector/[slug].
+ * Empty groups return `top: null`.
+ */
+export function topByGicsSector(
+  rows: SectorRow[],
+  scope: SectorScope = "sp500",
+  sectors: readonly string[] = GICS_SECTORS,
+): SectorTopEntry[] {
+  return sectors.map((sector) => {
+    const group = groupRows(rows, "sector", sector, 1);
+    const baseHref = sectorHref(sector);
+    const href = scope === "sp1500" ? `${baseHref}?index=sp1500` : baseHref;
+    return {
+      sector,
+      href,
+      total: group.total,
+      top: group.rows[0] ?? null,
+    };
+  });
+}
+
 /** Resolve a /sector/{slug}: sub-industry first, then sector. */
 export function resolveSlug(rows: SectorRow[], slug: string): SectorGroup | null {
   const want = slug.toLowerCase();
@@ -505,7 +534,7 @@ function withBasis(base: string, basis: string | null | undefined): string {
   return basis ? `${base} ${basis}` : base;
 }
 
-function oeYieldCell(row: SectorRow): string {
+export function oeYieldCell(row: SectorRow): string {
   if (row.oe_yield_cons !== undefined) return withBasis(pct(row.oe_yield_cons), row.oe_yield_basis);
   const base = pct(row.oe_yield);
   const years = row.years;

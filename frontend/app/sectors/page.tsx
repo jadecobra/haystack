@@ -1,0 +1,39 @@
+import type { Metadata } from "next";
+import { indexLabel, parseSectorScope } from "@/lib/sectorTable";
+import { PageShell, TextLink } from "../components";
+import { SectorTopTable } from "../sector-table";
+
+type SearchParams = { index?: string | string[] };
+
+export const metadata: Metadata = {
+  title: "Top by GICS sector · S&P owner-earnings yield - LongMuch",
+  description:
+    "Top conservative owner-earnings yield name in each of the 11 GICS sectors from the daily screen snapshot.",
+};
+
+export default async function SectorsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const query = await searchParams;
+  const rawIndex = Array.isArray(query.index) ? query.index[0] ?? null : query.index ?? null;
+  const initialScope = parseSectorScope(rawIndex) ?? "sp500";
+  const screenHref = initialScope === "sp1500" ? "/screen?index=sp1500" : "/screen";
+
+  return (
+    <PageShell maxWidth="wide" textAlign="start">
+      <p className="mb-6 text-sm text-zinc-500">
+        <TextLink href="/">Back to LongMuch</TextLink>
+        {" · "}
+        <TextLink href={screenHref}>{indexLabel(initialScope)} screen</TextLink>
+      </p>
+      <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">Top by GICS sector</h1>
+      <p className="text-zinc-400 mb-6 text-sm sm:text-base">
+        One top name per GICS sector, ranked by conservative owner-earnings yield from the daily
+        screen snapshot.
+      </p>
+      <SectorTopTable initialScope={initialScope} />
+    </PageShell>
+  );
+}

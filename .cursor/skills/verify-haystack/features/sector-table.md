@@ -8,5 +8,6 @@
 - **Clicks:** a row click (`[data-testid="sector-row-link"]`) goes to `/{TICKER}`.
 - **Non-S&P tickers:** no table. The classification line is the SIC label with no link.
 - **Coverage:** the screen run logs `column_coverage known/total ...`, and snapshot `meta.column_coverage` holds the same counts.
+- **Top by GICS sector (`/sectors`):** lists one top name per GICS sector using the same conservative OE yield sort (`topByGicsSector`), with `[data-testid="sector-top-group-link"]` linking to `/sector/{slug}` and `[data-testid="sector-top-ticker-link"]` linking to `/{TICKER}`.
 
-Proof: HTTP 200 for `/sector/{slug}`, at least one row, a click-through to `/{TICKER}`, and 0 console errors.
+Proof: HTTP 200 for `/sector/{slug}` and `/sectors`, at least one row (11 GICS rows on `/sectors`), a click-through to `/{TICKER}` and `/sector/{slug}`, and 0 console errors.

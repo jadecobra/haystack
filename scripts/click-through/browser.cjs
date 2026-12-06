@@ -615,6 +615,49 @@ async function runClickThrough(options) {
         if (rows < 1) throw new Error('screen table has no rows');
       }, { edgar: false, allowStaleSnapshot: true });
 
+      await record(width, 'sectors', async (bag) => {
+        const response = await page.goto(`${origin}/sectors`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
+        const started = Date.now();
+        let groupCount = 0;
+        while (Date.now() - started <= 30000) {
+          const apiErr = findResponseError(bag.responses, { apiOnly: true });
+          if (apiErr) throw apiErr;
+          const alertErr = await readAlertError(page, { allowStaleSnapshot: true });
+          if (alertErr) throw alertErr;
+          groupCount = await page.locator('[data-testid="sector-top-group-link"]').count();
+          if (groupCount >= 11) break;
+          await page.waitForTimeout(200);
+        }
+        if (groupCount < 11) throw new Error(`sectors table expected 11 groups, got ${groupCount}`);
+        const firstGroupLink = page.locator('[data-testid="sector-top-group-link"]').first();
+        const firstTickerLink = page.locator('[data-testid="sector-top-ticker-link"]').first();
+        const groupHref = await firstGroupLink.getAttribute('href');
+        const tickerHref = await firstTickerLink.getAttribute('href');
+        const expectedTopTicker = ((await firstTickerLink.textContent()) || '').trim();
+        if (!groupHref || !groupHref.startsWith('/sector/')) {
+          throw new Error(`invalid group href on /sectors: ${groupHref}`);
+        }
+        if (!tickerHref || !/^\/[A-Z0-9.-]+$/.test(tickerHref)) {
+          throw new Error(`invalid ticker href on /sectors: ${tickerHref}`);
+        }
+        await Promise.all([
+          page.waitForURL((url) => url.pathname === groupHref.split('?')[0], { timeout: 15000 }),
+          firstGroupLink.click(),
+        ]);
+        await page.locator('[data-testid="sector-row-link"]').first().waitFor({ timeout: 15000 });
+        const sectorTopTicker = ((await page.locator('[data-testid="sector-row-link"]').first().textContent()) || '').trim();
+        if (sectorTopTicker !== expectedTopTicker) {
+          throw new Error(`/sectors top ${expectedTopTicker} !== ${groupHref} top ${sectorTopTicker}`);
+        }
+        await page.goto(`${origin}/sectors`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.locator('[data-testid="sector-top-ticker-link"]').first().waitFor({ timeout: 15000 });
+        await Promise.all([
+          page.waitForURL((url) => url.pathname === tickerHref, { timeout: 15000 }),
+          page.locator('[data-testid="sector-top-ticker-link"]').first().click(),
+        ]);
+      }, { edgar: false, allowStaleSnapshot: true });
+
       await record(width, 'docs', async () => {
         const response = await page.goto(`${origin}/docs`, { waitUntil: 'domcontentloaded', timeout: 30000 });
         if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);

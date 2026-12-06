@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  byOeYield, groupForTicker, groupHeading, groupRows, indexLabel, parseScreenIndex,
+  byOeYield, GICS_SECTORS, groupForTicker, groupHeading, groupRows, indexLabel, oeYieldCell, parseScreenIndex,
   parseSectorRow, parseSectorScope, parseSectorSnapshot, resolveSlug, sectorCells,
   sectorOwnMissingNote, sectorSlug, groupCountNote, sectorTableHeading, sectorTableNote,
-  sliceSnapshotByIndex, tickerIndex, debtCell, priceCell, SECTOR_TABLE_HEADERS,
+  sliceSnapshotByIndex, tickerIndex, topByGicsSector, debtCell, priceCell, SECTOR_TABLE_HEADERS,
   DEBT_CELL_INDEX, DEBT_TOOLTIP_NA, DEBT_TOOLTIP_UNKNOWN, DEBT_TOOLTIP_NO_EQUITY,
   type SectorRow,
 } from "./sectorTable.ts";
@@ -340,5 +340,54 @@ describe("S&P 1500 index helpers (#150)", () => {
       sic_names: { "3571": "Electronic Computers" },
     })!;
     assert.equal(snap.sicNames?.["3571"], "Electronic Computers");
+  });
+});
+
+describe("topByGicsSector (#211)", () => {
+  it("picks the same top name per group as resolveSlug under conservative OE yield", () => {
+    const mixed: SectorRow[] = [
+      row("AAPL", 0.09, HW, IT, { oe_yield_cons: 0.02 }),
+      row("DELL", 0.05, HW, IT, { oe_yield_cons: 0.05 }),
+      row("XOM", 0.06, "Integrated Oil & Gas", "Energy", { oe_yield_cons: 0.06 }),
+    ];
+    const entries = topByGicsSector(mixed, "sp500");
+    assert.equal(entries.length, GICS_SECTORS.length);
+
+    const itEntry = entries.find((e) => e.sector === IT)!;
+    assert.equal(itEntry.top?.ticker, resolveSlug(mixed, "information-technology")!.rows[0].ticker);
+    assert.equal(itEntry.top?.ticker, "DELL");
+    assert.equal(itEntry.href, "/sector/information-technology");
+
+    const energyEntry = entries.find((e) => e.sector === "Energy")!;
+    assert.equal(energyEntry.top?.ticker, "XOM");
+    assert.equal(energyEntry.href, "/sector/energy");
+  });
+
+  it("handles ties, null yields, and empty groups cleanly", () => {
+    const edgeRows: SectorRow[] = [
+      row("ZBRA", 0.05, HW, IT, { oe_yield_cons: 0.04 }),
+      row("ACME", 0.05, HW, IT, { oe_yield_cons: 0.04 }),
+      row("NULL1", null, "Oil", "Energy", { oe_yield_cons: null }),
+      row("GOOD", 0.03, "Oil", "Energy", { oe_yield_cons: 0.03 }),
+      row("BETA", null, "Banks", "Financials", { oe_yield_cons: null }),
+      row("ALFA", null, "Banks", "Financials", { oe_yield_cons: null }),
+    ];
+    const entries = topByGicsSector(edgeRows, "sp1500");
+
+    const itEntry = entries.find((e) => e.sector === IT)!;
+    assert.equal(itEntry.top?.ticker, "ACME");
+    assert.equal(itEntry.href, "/sector/information-technology?index=sp1500");
+
+    const energyEntry = entries.find((e) => e.sector === "Energy")!;
+    assert.equal(energyEntry.top?.ticker, "GOOD");
+
+    const finEntry = entries.find((e) => e.sector === "Financials")!;
+    assert.equal(finEntry.top?.ticker, "ALFA");
+    assert.equal(oeYieldCell(finEntry.top!), "—");
+
+    const utilsEntry = entries.find((e) => e.sector === "Utilities")!;
+    assert.equal(utilsEntry.top, null);
+    assert.equal(utilsEntry.total, 0);
+    assert.equal(utilsEntry.href, "/sector/utilities?index=sp1500");
   });
 });
