@@ -1,46 +1,33 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-06T21:11:28+00:00",
+  "generated_at": "2026-12-06T21:45:19+00:00",
   "universe": "sp500",
   "universe_count": 503,
-  "first_rebalance_date": "2011-04-01",
+  "first_rebalance_date": "2012-04-02",
   "last_rebalance_date": "2026-04-01",
-  "hold_years": 15,
-  "portfolio_cagr": 0.22029,
-  "spy_cagr": 0.132001,
-  "baseline_cagr": 0.177778,
-  "excess_cagr": 0.088289,
+  "hold_years": 14,
+  "excluded_years": [
+    {
+      "year": 2011,
+      "start_date": "2011-04-01",
+      "end_date": "2012-04-02",
+      "eligible_count": 1,
+      "eligible_groups": 1,
+      "total_groups": 11,
+      "reason": "eligible groups 1/11 below 54.5% minimum coverage"
+    }
+  ],
+  "portfolio_cagr": 0.217933,
+  "spy_cagr": 0.135237,
+  "baseline_cagr": 0.172529,
+  "excess_cagr": 0.082696,
   "max_drawdown": {
     "portfolio": -0.396164,
     "spy": -0.337172,
     "baseline": -0.373863
   },
-  "hit_rate": 0.8,
+  "hit_rate": 0.785714,
   "yearly": [
-    {
-      "year": 2011,
-      "start_date": "2011-04-01",
-      "end_date": "2012-04-02",
-      "portfolio_return": 0.253767,
-      "spy_return": 0.087655,
-      "baseline_return": 0.253767,
-      "excess_return": 0.166111,
-      "beat_spy": true,
-      "eligible_count": 1,
-      "picks_count": 1,
-      "skipped_groups": [
-        "Communication Services",
-        "Consumer Discretionary",
-        "Energy",
-        "Financials",
-        "Health Care",
-        "Industrials",
-        "Information Technology",
-        "Materials",
-        "Real Estate",
-        "Utilities"
-      ]
-    },
     {
       "year": 2012,
       "start_date": "2012-04-02",
@@ -268,11 +255,10 @@
       }
     },
     "Consumer Staples": {
-      "cagr": 0.23818,
-      "hit_rate": 0.733333,
-      "years_held": 15,
+      "cagr": 0.237074,
+      "hit_rate": 0.714286,
+      "years_held": 14,
       "picks_by_year": {
-        "2011": "MDLZ",
         "2012": "TGT",
         "2013": "TSN",
         "2014": "TGT",
@@ -459,24 +445,6 @@
     }
   },
   "picks_log": [
-    {
-      "year": 2011,
-      "rebalance_date": "2011-04-01",
-      "group": "Consumer Staples",
-      "ticker": "MDLZ",
-      "oe_yield_cons": 0.042451,
-      "price_on_d": 31.61,
-      "filing_dates_used": [
-        "2009-08-05",
-        "2009-11-03",
-        "2010-02-25",
-        "2010-05-07",
-        "2010-08-19",
-        "2010-11-05",
-        "2011-02-28"
-      ],
-      "hold_return": 0.253767
-    },
     {
       "year": 2012,
       "rebalance_date": "2012-04-02",
@@ -4992,55 +4960,31 @@
     }
   ],
   "industry_group": {
-    "portfolio_cagr": 0.199322,
-    "spy_cagr": 0.132001,
-    "baseline_cagr": 0.177778,
-    "excess_cagr": 0.067321,
+    "first_rebalance_date": "2012-04-02",
+    "last_rebalance_date": "2026-04-01",
+    "hold_years": 14,
+    "excluded_years": [
+      {
+        "year": 2011,
+        "start_date": "2011-04-01",
+        "end_date": "2012-04-02",
+        "eligible_count": 1,
+        "eligible_groups": 1,
+        "total_groups": 25,
+        "reason": "eligible groups 1/25 below 54.5% minimum coverage"
+      }
+    ],
+    "portfolio_cagr": 0.195525,
+    "spy_cagr": 0.135237,
+    "baseline_cagr": 0.172529,
+    "excess_cagr": 0.060288,
     "max_drawdown": {
       "portfolio": -0.401072,
       "spy": -0.337172,
       "baseline": -0.373863
     },
-    "hit_rate": 0.733333,
+    "hit_rate": 0.714286,
     "yearly": [
-      {
-        "year": 2011,
-        "start_date": "2011-04-01",
-        "end_date": "2012-04-02",
-        "portfolio_return": 0.253767,
-        "spy_return": 0.087655,
-        "baseline_return": 0.253767,
-        "excess_return": 0.166111,
-        "beat_spy": true,
-        "eligible_count": 1,
-        "picks_count": 1,
-        "skipped_groups": [
-          "Automobiles & Components",
-          "Banks",
-          "Capital Goods",
-          "Commercial & Professional Services",
-          "Consumer Discretionary Distribution & Retail",
-          "Consumer Durables & Apparel",
-          "Consumer Services",
-          "Consumer Staples Distribution & Retail",
-          "Energy",
-          "Equity Real Estate Investment Trusts (REITs)",
-          "Financial Services",
-          "Health Care Equipment & Services",
-          "Household & Personal Products",
-          "Insurance",
-          "Materials",
-          "Media & Entertainment",
-          "Pharmaceuticals, Biotechnology & Life Sciences",
-          "Real Estate Management & Development",
-          "Semiconductors & Semiconductor Equipment",
-          "Software & Services",
-          "Technology Hardware & Equipment",
-          "Telecommunication Services",
-          "Transportation",
-          "Utilities"
-        ]
-      },
       {
         "year": 2012,
         "start_date": "2012-04-02",
@@ -5459,11 +5403,10 @@
         }
       },
       "Food, Beverage & Tobacco": {
-        "cagr": 0.1788,
-        "hit_rate": 0.733333,
-        "years_held": 15,
+        "cagr": 0.17362,
+        "hit_rate": 0.714286,
+        "years_held": 14,
         "picks_by_year": {
-          "2011": "MDLZ",
           "2012": "PEP",
           "2013": "TSN",
           "2014": "KDP",
@@ -5754,24 +5697,6 @@
       }
     },
     "picks_log": [
-      {
-        "year": 2011,
-        "rebalance_date": "2011-04-01",
-        "group": "Food, Beverage & Tobacco",
-        "ticker": "MDLZ",
-        "oe_yield_cons": 0.042451,
-        "price_on_d": 31.61,
-        "filing_dates_used": [
-          "2009-08-05",
-          "2009-11-03",
-          "2010-02-25",
-          "2010-05-07",
-          "2010-08-19",
-          "2010-11-05",
-          "2011-02-28"
-        ],
-        "hold_return": 0.253767
-      },
       {
         "year": 2012,
         "rebalance_date": "2012-04-02",
@@ -16066,6 +15991,8 @@
     "Classification bias: GICS sector and sub_industry are today's classifications; a company may have changed groups over time.",
     "Benchmark cost: SPY has a 0.09% annual expense ratio, slightly below the true S&P 500 total return index.",
     "Friction ignored: trading costs, taxes, and slippage are not modeled.",
-    "Not enough data for a significance test: ~15 annual periods are too few for statistical significance."
+    "Not enough data for a significance test: fewer than 20 annual periods are too few for statistical significance.",
+    "Coverage exclusion (sector): excluded 2011 (1/11 groups) for being below the 54.5% minimum group coverage ratio.",
+    "Coverage exclusion (industry_group): excluded 2011 (1/25 groups) for being below the 54.5% minimum group coverage ratio."
   ]
 }

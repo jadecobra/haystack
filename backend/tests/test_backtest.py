@@ -355,10 +355,147 @@ def test_committed_results_file_contract() -> None:
         "caveats",
         "hold_years",
         "first_rebalance_date",
+        "excluded_years",
         "industry_group",
     ):
         assert key in data, f"Missing key: {key}"
+    assert "excluded_years" in data["industry_group"]
     assert data["hold_years"] >= 10
     assert data["picks_log"]
     assert data["caveats"]
     assert timedelta(days=1).days == 1
+
+
+def test_coverage_excludes_one_of_eleven_and_counts_six_of_eleven() -> None:
+    """1-of-11 year is excluded from all metrics; 6-of-11 year counts with exact hand metrics."""
+    d0 = date(2011, 4, 1)
+    d0_mid = date(2011, 9, 1)
+    d1 = date(2012, 4, 2)
+    d1_mid = date(2012, 9, 1)
+    d2 = date(2013, 4, 1)
+
+    sectors = [f"Sector_{i}" for i in range(11)]
+    spy_bars = [
+        (d0, 100.0, 100.0),
+        (d0_mid, 50.0, 50.0),
+        (d1, 80.0, 80.0),
+        (d1_mid, 72.0, 72.0),
+        (d2, 88.0, 88.0),
+    ]
+    histories: dict[str, backtest.PriceHistory] = {
+        "SPY": backtest.parse_yahoo_chart("SPY", _make_yahoo_payload(spy_bars)),
+    }
+    evals_d0: list[backtest.TickerEval] = []
+    evals_d1: list[backtest.TickerEval] = []
+
+    for i in range(6):
+        ticker = f"T{i}"
+        bars = [
+            (d0, 100.0, 100.0),
+            (d0_mid, 20.0, 20.0),
+            (d1, 200.0, 200.0),
+            (d1_mid, 180.0, 180.0),
+            (d2, 240.0, 240.0),
+        ]
+        histories[ticker] = backtest.parse_yahoo_chart(ticker, _make_yahoo_payload(bars))
+        ev = backtest.TickerEval(
+            ticker=ticker,
+            sector=sectors[i],
+            industry_group=sectors[i],
+            oe_yield_cons=0.05 + 0.01 * i,
+            price_on_d=100.0,
+            filing_dates_used=["2012-03-01"],
+        )
+        if i == 0:
+            evals_d0.append(ev)
+        evals_d1.append(ev)
+
+    res = backtest.simulate_backtest(
+        evals_by_date={d0: evals_d0, d1: evals_d1},
+        rebalance_dates=[d0, d1, d2],
+        price_histories=histories,
+        group_field="sector",
+        all_groups=sectors,
+    )
+
+    assert res["hold_years"] == 1
+    assert res["first_rebalance_date"] == d1.isoformat()
+    assert res["last_rebalance_date"] == d2.isoformat()
+    assert len(res["excluded_years"]) == 1
+    excl = res["excluded_years"][0]
+    assert excl["year"] == 2011
+    assert excl["eligible_groups"] == 1
+    assert excl["total_groups"] == 11
+    assert "1/11" in excl["reason"]
+
+    assert [r["year"] for r in res["yearly"]] == [2012]
+    assert math.isclose(res["portfolio_cagr"], 0.20, abs_tol=1e-6)
+    assert math.isclose(res["baseline_cagr"], 0.20, abs_tol=1e-6)
+    assert math.isclose(res["spy_cagr"], 0.10, abs_tol=1e-6)
+    assert math.isclose(res["excess_cagr"], 0.10, abs_tol=1e-6)
+    assert math.isclose(res["max_drawdown"]["portfolio"], -0.10, abs_tol=1e-6)
+    assert math.isclose(res["max_drawdown"]["baseline"], -0.10, abs_tol=1e-6)
+    assert math.isclose(res["max_drawdown"]["spy"], -0.10, abs_tol=1e-6)
+    assert math.isclose(res["hit_rate"], 1.0, abs_tol=1e-6)
+
+
+def test_industry_group_coverage_ratio_boundary() -> None:
+    """Industry group run uses the shared 6/11 ratio: 13/25 excluded, 14/25 counted."""
+    assert not backtest.meets_group_coverage(13, 25)
+    assert backtest.meets_group_coverage(14, 25)
+    assert not backtest.meets_group_coverage(5, 11)
+    assert backtest.meets_group_coverage(6, 11)
+
+    d0 = date(2011, 4, 1)
+    d1 = date(2012, 4, 2)
+    d2 = date(2013, 4, 1)
+    groups = [f"Group_{i}" for i in range(25)]
+    histories: dict[str, backtest.PriceHistory] = {
+        "SPY": backtest.parse_yahoo_chart(
+            "SPY",
+            _make_yahoo_payload([(d0, 100.0, 100.0), (d1, 105.0, 105.0), (d2, 115.5, 115.5)]),
+        ),
+    }
+    evals_d0: list[backtest.TickerEval] = []
+    evals_d1: list[backtest.TickerEval] = []
+    for i in range(14):
+        ticker = f"G{i}"
+        histories[ticker] = backtest.parse_yahoo_chart(
+            ticker,
+            _make_yahoo_payload([(d0, 50.0, 50.0), (d1, 100.0, 100.0), (d2, 120.0, 120.0)]),
+        )
+        ev = backtest.TickerEval(
+            ticker=ticker,
+            sector="Industrials",
+            industry_group=groups[i],
+            oe_yield_cons=0.08,
+            price_on_d=100.0,
+            filing_dates_used=["2012-03-01"],
+        )
+        if i < 13:
+            evals_d0.append(ev)
+        evals_d1.append(ev)
+
+    res = backtest.simulate_backtest(
+        evals_by_date={d0: evals_d0, d1: evals_d1},
+        rebalance_dates=[d0, d1, d2],
+        price_histories=histories,
+        group_field="industry_group",
+        all_groups=groups,
+    )
+    assert res["hold_years"] == 1
+    assert res["first_rebalance_date"] == d1.isoformat()
+    assert len(res["excluded_years"]) == 1
+    assert res["excluded_years"][0]["eligible_groups"] == 13
+    assert res["excluded_years"][0]["total_groups"] == 25
+    assert res["yearly"][0]["picks_count"] == 14
+
+
+def test_coverage_caveats_record_excluded_years() -> None:
+    caveats = backtest._build_caveats(
+        [{"year": 2011, "eligible_groups": 1, "total_groups": 11}],
+        [{"year": 2011, "eligible_groups": 1, "total_groups": 25}],
+    )
+    joined = "\n".join(caveats)
+    assert "2011 (1/11 groups)" in joined
+    assert "2011 (1/25 groups)" in joined

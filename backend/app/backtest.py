@@ -25,6 +25,7 @@ _UA = "LongMuch/1.0 (contact@longmuch.local)"
 _NY_TZ = ZoneInfo("America/New_York")
 MIN_HOLD_YEARS = 10
 MIN_ANNUAL_OE_YEARS = 3
+MIN_GROUP_COVERAGE_RATIO = 6 / 11
 
 SUB_INDUSTRY_TO_INDUSTRY_GROUP: dict[str, str] = {
     "Integrated Oil & Gas": "Energy",
@@ -160,7 +161,7 @@ CAVEATS: list[str] = [
     "Classification bias: GICS sector and sub_industry are today's classifications; a company may have changed groups over time.",
     "Benchmark cost: SPY has a 0.09% annual expense ratio, slightly below the true S&P 500 total return index.",
     "Friction ignored: trading costs, taxes, and slippage are not modeled.",
-    "Not enough data for a significance test: ~15 annual periods are too few for statistical significance.",
+    "Not enough data for a significance test: fewer than 20 annual periods are too few for statistical significance.",
 ]
 
 
@@ -455,6 +456,34 @@ def compute_max_drawdown(nav_series: list[float]) -> float:
     return max_dd
 
 
+def meets_group_coverage(eligible_groups: int, total_groups: int) -> bool:
+    """Return True when eligible_groups meets the shared minimum coverage ratio."""
+    return total_groups > 0 and (eligible_groups / total_groups) >= MIN_GROUP_COVERAGE_RATIO
+
+
+def _build_caveats(
+    sector_excluded: list[dict[str, Any]],
+    ind_excluded: list[dict[str, Any]],
+) -> list[str]:
+    caveats = list(CAVEATS)
+    for label, excluded in (("sector", sector_excluded), ("industry_group", ind_excluded)):
+        if excluded:
+            details = ", ".join(
+                f"{row['year']} ({row['eligible_groups']}/{row['total_groups']} groups)"
+                for row in excluded
+            )
+            caveats.append(
+                f"Coverage exclusion ({label}): excluded {details} "
+                f"for being below the {MIN_GROUP_COVERAGE_RATIO:.1%} minimum group coverage ratio."
+            )
+        else:
+            caveats.append(
+                f"Coverage rule ({label}): all candidate hold years met the "
+                f"{MIN_GROUP_COVERAGE_RATIO:.1%} minimum group coverage ratio."
+            )
+    return caveats
+
+
 def select_group_picks(
     eligible: list[TickerEval],
     *,
@@ -541,6 +570,7 @@ def simulate_backtest(
     port_annual: list[float] = []
     spy_annual: list[float] = []
     yearly_rows: list[dict[str, Any]] = []
+    excluded_years: list[dict[str, Any]] = []
     picks_log: list[dict[str, Any]] = []
     group_returns: dict[str, list[float]] = {g: [] for g in all_groups}
     group_spy_returns: dict[str, list[float]] = {g: [] for g in all_groups}
@@ -551,8 +581,22 @@ def simulate_backtest(
         picks, skipped, port_weights = select_group_picks(
             eligible, group_field=group_field, all_groups=all_groups
         )
-        if not picks:
-            raise RuntimeError(f"No eligible picks on rebalance date {d_start.isoformat()}")
+        if not meets_group_coverage(len(picks), len(all_groups)):
+            excluded_years.append(
+                {
+                    "year": d_start.year,
+                    "start_date": d_start.isoformat(),
+                    "end_date": d_end.isoformat(),
+                    "eligible_count": len(eligible),
+                    "eligible_groups": len(picks),
+                    "total_groups": len(all_groups),
+                    "reason": (
+                        f"eligible groups {len(picks)}/{len(all_groups)} "
+                        f"below {MIN_GROUP_COVERAGE_RATIO:.1%} minimum coverage"
+                    ),
+                }
+            )
+            continue
         base_weights = {ev.ticker: 1.0 / len(eligible) for ev in eligible}
 
         hold_dates = [d for d in spy.dates if d_start < d <= d_end]
@@ -611,6 +655,8 @@ def simulate_backtest(
         )
 
     hold_years = len(port_annual)
+    if hold_years == 0:
+        raise RuntimeError("No hold years met the minimum group coverage requirement")
     portfolio_cagr = compute_cagr(1.0, port_nav, hold_years)
     spy_cagr = compute_cagr(1.0, spy_nav, hold_years)
     baseline_cagr = compute_cagr(1.0, base_nav, hold_years)
@@ -641,6 +687,10 @@ def simulate_backtest(
         }
 
     return {
+        "first_rebalance_date": yearly_rows[0]["start_date"],
+        "last_rebalance_date": yearly_rows[-1]["end_date"],
+        "hold_years": hold_years,
+        "excluded_years": excluded_years,
         "portfolio_cagr": round(portfolio_cagr, 6),
         "spy_cagr": round(spy_cagr, 6),
         "baseline_cagr": round(baseline_cagr, 6),
@@ -758,12 +808,6 @@ def run_backtest(*, limit: int | None = None, output_path: Path | None = None) -
         raise RuntimeError("Insufficient rebalance dates with eligible names")
     first_idx = candidate_dates.index(active_dates[0])
     rebalance_dates = candidate_dates[first_idx:]
-    hold_years = len(rebalance_dates) - 1
-    if hold_years < MIN_HOLD_YEARS:
-        raise RuntimeError(
-            f"Hold-years gate failed: {hold_years} < {MIN_HOLD_YEARS} "
-            f"(first rebalance {rebalance_dates[0].isoformat()})"
-        )
 
     all_sectors = sorted({c.sector for c in sp500.values()})
     all_industry_groups = sorted(
@@ -785,17 +829,21 @@ def run_backtest(*, limit: int | None = None, output_path: Path | None = None) -
         all_groups=all_industry_groups,
     )
 
+    for run_name, run_res in (("sector", sector_res), ("industry_group", ind_res)):
+        if run_res["hold_years"] < MIN_HOLD_YEARS:
+            raise RuntimeError(
+                f"Hold-years gate failed for {run_name}: {run_res['hold_years']} < {MIN_HOLD_YEARS} "
+                f"(first counted rebalance {run_res['first_rebalance_date']})"
+            )
+
     result: dict[str, Any] = {
         "schema_version": 1,
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "universe": "sp500",
         "universe_count": len(tickers),
-        "first_rebalance_date": rebalance_dates[0].isoformat(),
-        "last_rebalance_date": rebalance_dates[-1].isoformat(),
-        "hold_years": hold_years,
         **sector_res,
         "industry_group": ind_res,
-        "caveats": CAVEATS,
+        "caveats": _build_caveats(sector_res["excluded_years"], ind_res["excluded_years"]),
     }
 
     dest = output_path or (_SMOKE_OUTPUT_PATH if limit is not None else _DEFAULT_OUTPUT_PATH)
@@ -805,7 +853,7 @@ def run_backtest(*, limit: int | None = None, output_path: Path | None = None) -
     tmp.replace(dest)
 
     print(f"First rebalance date: {result['first_rebalance_date']}")
-    print(f"Hold years: {hold_years}")
+    print(f"Hold years: {result['hold_years']}")
     print(
         f"Sector CAGRs — Portfolio: {result['portfolio_cagr']:.2%}, "
         f"SPY: {result['spy_cagr']:.2%}, "
