@@ -6,6 +6,12 @@ Row names and order live in `backend/app/metrics.py` (`LOCKED_LABELS`). `uv run 
 
 ## Quick Start
 
+Fresh worktree bootstrap:
+
+```bash
+uv --directory backend sync --group dev && pnpm --dir frontend install --frozen-lockfile
+```
+
 ```bash
 # Terminal 1 — Backend
 cd backend && uv sync && uv run uvicorn app.main:app --reload --port 8000

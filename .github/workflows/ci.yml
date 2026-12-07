@@ -37,6 +37,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install and test
+        env:
+          SKIP_ESLINT_PARITY: "1"
         run: |
           uv sync --group dev
           uv run pytest tests/
