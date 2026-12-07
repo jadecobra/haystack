@@ -87,6 +87,17 @@ jobs:
           pnpm run build
         env:
           BACKEND_ORIGIN: https://example.invalid
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: ESLint parity
+        working-directory: .
+        run: |
+          uv --directory backend sync --group dev
+          uv --directory backend run pytest tests/test_no_comments.py -k EslintParity
       - name: Test
         run: pnpm test
       - name: Lint (eslint)
