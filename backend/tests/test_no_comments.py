@@ -6,6 +6,7 @@ import ast
 import bisect
 import io
 import json
+import os
 import re
 import subprocess
 import tokenize
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCAN_ROOTS = ("backend", "frontend", "longmuch", "scripts")
@@ -868,6 +870,23 @@ class TestEslintParity(unittest.TestCase):
         self.assertIn('"no-comments/no-bad-comments": "error"', config_text)
         self.assertIn("getAllComments()", config_text)
 
+    def test_missing_eslint_binary_requires_opt_out(self) -> None:
+        missing = Path("/nonexistent/eslint")
+        with mock.patch(f"{__name__}.ESLINT_BIN_PATH", missing), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SKIP_ESLINT_PARITY", None)
+            try:
+                with self.assertRaises(AssertionError):
+                    self.test_python_and_eslint_agree_on_shared_matrix()
+            except unittest.SkipTest as exc:
+                self.fail(f"Expected AssertionError when ESLINT_BIN_PATH is missing, got SkipTest: {exc}")
+
+        with (
+            mock.patch(f"{__name__}.ESLINT_BIN_PATH", missing),
+            mock.patch.dict(os.environ, {"SKIP_ESLINT_PARITY": "1"}),
+            self.assertRaises(unittest.SkipTest),
+        ):
+            self.test_python_and_eslint_agree_on_shared_matrix()
+
     def test_python_and_eslint_agree_on_shared_matrix(self) -> None:
         raw_matrix: tuple[tuple[str, str, list[RuleId]], ...] = (
             ("ts", "// Phase 1: setup", [RuleId.PHASE_COMMENT]), ("ts", "// Step 2 - execute", [RuleId.PHASE_COMMENT]),
@@ -904,7 +923,12 @@ class TestEslintParity(unittest.TestCase):
             self.assertEqual([v.rule for v in check_source(code, f"parity.{ext}", Language.JS_TS)], expected, f"Python mismatch for {code!r}")
 
         if not ESLINT_BIN_PATH.exists():
-            self.skipTest("frontend/node_modules/.bin/eslint is not installed")
+            if os.environ.get("SKIP_ESLINT_PARITY") == "1":
+                self.skipTest("SKIP_ESLINT_PARITY=1 and frontend/node_modules/.bin/eslint is not installed")
+            self.fail(
+                "frontend/node_modules/.bin/eslint is missing; run "
+                "`pnpm --dir frontend install --frozen-lockfile` or set SKIP_ESLINT_PARITY=1"
+            )
 
         eslint_payload = _run_eslint_matrix(matrix)
         self.assertEqual(eslint_payload["policy"], SHARED_POLICY)
