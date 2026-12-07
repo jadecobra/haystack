@@ -15,7 +15,7 @@ This file indexes committed data ownership and cross-component change impact.
 | `peer_metrics.json` | Product (generated) | `python -m app.peer_metrics` via `.github/workflows/sic-peers.yml` | `backend/app/peer_metrics.py` |
 | `sp1500-oe-yield.json` | Product (generated) | `longmuch screen-build --universe sp1500 --seed` via `screen-sp500.yml` | `backend/app/screen.py`, `peer_metrics.py`, `frontend/public/screen/sp1500-oe-yield.json` |
 | `sp500-oe-yield.json` | Product (sliced copy) | `screen.slice_payload` inside `screen_build` via `screen-sp500.yml` | `backend/app/screen.py`, `peer_metrics.py`, `frontend/public/screen/sp500-oe-yield.json` |
-| `backtest-oe-yield.json` | Product (generated) | `python -m app.backtest` (manual offline run) | `backend/tests/test_backtest.py` |
+| `backtest-oe-yield.json` | Product (generated) | `python -m app.backtest` (manual offline run) | `backend/tests/test_backtest.py`, `frontend/public/backtest/backtest-oe-yield.json`, `frontend/app/backtest/page.tsx` |
 
 Runtime caches live under gitignored `backend/.cache/`. Never treat `backend/.cache/` as committed source.
 

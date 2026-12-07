@@ -659,6 +659,32 @@ async function runClickThrough(options) {
         ]);
       }, { edgar: false, allowStaleSnapshot: true });
 
+      await record(width, 'backtest', async () => {
+        const response = await page.goto(`${origin}/backtest`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
+        await page.locator('[data-testid="backtest-portfolio-end"]').waitFor({ timeout: 15000 });
+        await page.locator('svg[data-testid="backtest-chart"]').waitFor({ timeout: 15000 });
+        await page.locator('[data-testid="backtest-caveats"]').waitFor({ timeout: 15000 });
+        const initialPortfolio = ((await page.locator('[data-testid="backtest-portfolio-end"]').textContent()) || '').trim();
+        const initialSpy = ((await page.locator('[data-testid="backtest-spy-end"]').textContent()) || '').trim();
+        const initialBaseline = ((await page.locator('[data-testid="backtest-baseline-end"]').textContent()) || '').trim();
+        if (!initialPortfolio.startsWith('$') || !initialSpy.startsWith('$') || !initialBaseline.startsWith('$')) {
+          throw new Error('backtest end values are missing');
+        }
+        const startSelect = page.locator('[data-testid="backtest-start-year"]');
+        const options = await startSelect.locator('option').allTextContents();
+        if (options.includes('2011')) {
+          throw new Error('excluded year 2011 must not be selectable');
+        }
+        if (options.includes('2015')) {
+          await startSelect.selectOption('2015');
+          const updatedPortfolio = ((await page.locator('[data-testid="backtest-portfolio-end"]').textContent()) || '').trim();
+          if (updatedPortfolio === initialPortfolio) {
+            throw new Error('changing start year did not update backtest end value');
+          }
+        }
+      }, { edgar: false });
+
       await record(width, 'docs', async () => {
         const response = await page.goto(`${origin}/docs`, { waitUntil: 'domcontentloaded', timeout: 30000 });
         if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);

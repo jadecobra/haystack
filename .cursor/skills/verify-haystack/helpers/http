@@ -331,6 +331,21 @@ PY
     grep -q '"ticker"' "$api_body" || die "screen JSON missing ticker"
     echo "sp500-screen ok http=$code api=$api_code"
     ;;
+  backtest)
+    FEATURE="${FEATURE:-backtest}"
+    EVIDENCE="$ARTIFACTS_DIR/$FEATURE"
+    mkdir -p "$EVIDENCE"
+    code="$(http_get "$FRONTEND_ORIGIN" /backtest backtest | tail -n 1)"
+    [[ "$code" == "200" ]] || die "backtest GET not 200 (got $code)"
+    grep -q 'Backtest growth of \$1' "$EVIDENCE/backtest.html" || die "backtest HTML missing heading"
+    grep -q 'data-testid="backtest-portfolio-end"' "$EVIDENCE/backtest.html" || die "backtest HTML missing portfolio end value"
+    grep -q 'data-testid="backtest-baseline-end"' "$EVIDENCE/backtest.html" || die "backtest HTML missing baseline end value"
+    grep -q 'data-testid="backtest-spy-end"' "$EVIDENCE/backtest.html" || die "backtest HTML missing spy end value"
+    grep -q 'data-testid="backtest-chart"' "$EVIDENCE/backtest.html" || die "backtest HTML missing SVG chart"
+    grep -q 'data-testid="backtest-caveats"' "$EVIDENCE/backtest.html" || die "backtest HTML missing caveats"
+    node scripts/click-through/browser.cjs check-issues /backtest || die "backtest check-issues failed"
+    echo "backtest ok http=$code"
+    ;;
   empty-ticker)
     FEATURE="${FEATURE:-empty-ticker}"
     EVIDENCE="$ARTIFACTS_DIR/$FEATURE"
@@ -490,7 +505,7 @@ PY
     echo "share-preview ok ticker=$ticker origin=$FRONTEND_ORIGIN"
     ;;
   "")
-    die "usage: helpers/http home|analyze-api|backend-health|backend-analyze|backend-contract|empty-ticker|docs|screen|share-preview"
+    die "usage: helpers/http home|analyze-api|backend-health|backend-analyze|backend-contract|empty-ticker|docs|screen|backtest|share-preview"
     ;;
   *)
     die "unknown http subcommand: $cmd"
