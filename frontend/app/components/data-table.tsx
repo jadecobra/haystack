@@ -77,7 +77,7 @@ const DataTable = ({
   return (
     <div
       className={cn(
-        "max-h-[70vh] overflow-auto",
+        "relative max-h-[70vh] overflow-auto",
         framed && "rounded-card border border-edge bg-surface p-3 sm:p-6",
         className
       )}
