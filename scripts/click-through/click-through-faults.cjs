@@ -93,6 +93,25 @@ function pageHtml(kind, fault) {
     <h1>Top by GICS sector</h1>
     ${Array.from({ length: 11 }, (_, i) => `<a data-testid="sector-top-group-link" href="/sector/communication-services">Sector ${i + 1}</a>`).join("")}
     <a data-testid="sector-top-ticker-link" href="/AAPL">AAPL</a>`;
+  const backtest = `
+    <h1>Backtest growth of $1</h1>
+    <select data-testid="backtest-start-year">
+      <option value="2012" selected>2012</option>
+      <option value="2015">2015</option>
+    </select>
+    <select data-testid="backtest-end-year">
+      <option value="2025" selected>2025</option>
+    </select>
+    <p data-testid="backtest-portfolio-end">$15.80</p>
+    <p data-testid="backtest-baseline-end">$9.28</p>
+    <p data-testid="backtest-spy-end">$5.90</p>
+    <svg data-testid="backtest-chart" viewBox="0 0 720 300"></svg>
+    <ul data-testid="backtest-caveats"><li>The stock list is today's S&P 500.</li></ul>
+    <script>
+      document.querySelector('[data-testid="backtest-start-year"]').addEventListener('change', (e) => {
+        document.querySelector('[data-testid="backtest-portfolio-end"]').textContent = e.target.value === '2015' ? '$8.12' : '$15.80';
+      });
+    </script>`;
   const docs = `<h1>How metrics are calculated</h1><p>Primer</p>`;
   const invalidFetch =
     fault === 'invalid-ticker-500' || fault === 'invalid-ticker-missing'
@@ -116,6 +135,7 @@ function pageHtml(kind, fault) {
     body = `<h1>Sector comparison</h1><p role="alert" data-testid="sector-table-missing">No S&P 500 sector or sub-industry matches this page.</p>${nav}`;
   } else if (kind === 'screen') body = `${screen}${nav}`;
   else if (kind === 'sectors') body = `${sectors}${nav}`;
+  else if (kind === 'backtest') body = `${backtest}${nav}`;
   else if (kind === 'docs') body = `${docs}${nav}`;
   else if (kind === 'missing-form') body = `${logo}${nav}`;
   else body = `${logo}${nav}`;
@@ -178,6 +198,7 @@ function install(fault, state) {
       } else if (pathname.startsWith('/sector/')) kind = fault === 'broken-link' ? 'missing' : 'sector';
       else if (pathname === '/screen') kind = 'screen';
       else if (pathname === '/sectors') kind = 'sectors';
+      else if (pathname === '/backtest') kind = 'backtest';
       else if (pathname === '/docs') kind = fault === 'broken-link' ? 'missing' : 'docs';
       else if (pathname === '/' && fault === 'missing-element') kind = 'missing-form';
       if (fault === 'broken-link' && (pathname === '/docs' || pathname.startsWith('/sector/'))) {

@@ -27,6 +27,8 @@ export default async function SectorsPage({
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href={screenHref}>{indexLabel(initialScope)} screen</TextLink>
+        {" · "}
+        <TextLink href="/backtest">Backtest</TextLink>
       </p>
       <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">Top by GICS sector</h1>
       <p className="text-zinc-400 mb-6 text-sm sm:text-base">
