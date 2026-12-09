@@ -1,4 +1,4 @@
-"""Docs must quote LOCKED_LABELS and not revive dropped stack claims."""
+"""Docs must quote LOCKED_LABELS, match workflows and data files, and not revive dropped stack claims."""
 
 import os
 import re
@@ -29,9 +29,35 @@ BANNED_IN_SPEC = (
 )
 BANNED_IN_README = ("ao start", "AWS Lambda")
 
+WORKFLOWS_DIR = ROOT / ".github" / "workflows"
+FEATURES_DIR = ROOT / ".cursor" / "skills" / "verify-haystack" / "features"
+LINKED_DOCS = (
+    ROOT / "AGENTS.md",
+    ROOT / "docs" / "CONTEXT.md",
+    FEATURES_DIR / "README.md",
+)
+MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\)")
+URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
 
 def _ts_string_literals(text: str) -> list[str]:
     return re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', text)
+
+
+def _workflow_name(text: str) -> str | None:
+    for line in text.splitlines():
+        if line.startswith("name:"):
+            return line.split("name:", 1)[1].strip().strip("\"'")
+    return None
+
+
+def _relative_link_targets(doc: Path) -> list[Path]:
+    targets: list[Path] = []
+    for target in MARKDOWN_LINK.findall(doc.read_text(encoding="utf-8")):
+        if target.startswith("#") or URL_SCHEME.match(target):
+            continue
+        targets.append(doc.parent / target.split("#", 1)[0])
+    return targets
 
 
 class TestDocsContract(unittest.TestCase):
@@ -85,21 +111,62 @@ class TestDocsContract(unittest.TestCase):
         self.assertTrue(cik)
 
     def test_main_red_issue_watches_real_workflows(self):
-        wf_dir = ROOT / ".github" / "workflows"
         actual_names: set[str] = set()
-        for wf_path in wf_dir.glob("*.yml"):
-            for line in wf_path.read_text(encoding="utf-8").splitlines():
-                if line.startswith("name:"):
-                    actual_names.add(line.split("name:", 1)[1].strip().strip("\"'"))
-                    break
-        main_red_text = (wf_dir / "main-red-issue.yml").read_text(encoding="utf-8")
+        scheduled: list[str] = []
+        for wf_path in sorted([*WORKFLOWS_DIR.glob("*.yml"), *WORKFLOWS_DIR.glob("*.yaml")]):
+            text = wf_path.read_text(encoding="utf-8")
+            name = _workflow_name(text)
+            if name is None:
+                continue
+            actual_names.add(name)
+            if re.search(r"^\s+-\s*cron:", text, re.MULTILINE):
+                scheduled.append(name)
+        main_red_text = (WORKFLOWS_DIR / "main-red-issue.yml").read_text(encoding="utf-8")
         match = re.search(r"^\s*workflows:\s*\[([^\]]+)\]", main_red_text, re.MULTILINE)
         self.assertIsNotNone(match)
         watched = _ts_string_literals(match.group(1))
         missing = [name for name in watched if name not in actual_names]
         self.assertEqual(missing, [])
+        self.assertTrue(scheduled)
+        unwatched = [name for name in scheduled if name not in watched]
+        self.assertEqual(unwatched, [], "scheduled workflows must be listed in main-red-issue.yml")
         self.assertIn("S&P 1500 GICS map refresh", watched)
         self.assertIn("US ICB taxonomy refresh", watched)
+
+    def test_backend_data_files_are_read_and_cataloged(self):
+        data_files = sorted(p.name for p in (ROOT / "backend" / "data").glob("*.json"))
+        self.assertTrue(data_files)
+        app_source = "\n".join(
+            p.read_text(encoding="utf-8") for p in (ROOT / "backend" / "app").rglob("*.py")
+        )
+        context = (ROOT / "docs" / "CONTEXT.md").read_text(encoding="utf-8")
+        unread = [
+            name
+            for name in data_files
+            if not re.search(rf"(?<![\w-]){re.escape(name)}", app_source)
+        ]
+        uncataloged = [name for name in data_files if f"`{name}`" not in context]
+        self.assertEqual(unread, [], "backend/data files must be referenced in backend/app")
+        self.assertEqual(uncataloged, [], "backend/data files must be listed in docs/CONTEXT.md")
+
+    def test_relative_markdown_links_resolve(self):
+        targets = [(doc, target) for doc in LINKED_DOCS for target in _relative_link_targets(doc)]
+        self.assertTrue(targets)
+        broken = [
+            f"{doc.relative_to(ROOT)} -> {target.relative_to(doc.parent)}"
+            for doc, target in targets
+            if not target.exists()
+        ]
+        self.assertEqual(broken, [])
+
+    def test_verify_haystack_features_are_indexed(self):
+        linked = {target.resolve() for target in _relative_link_targets(FEATURES_DIR / "README.md")}
+        unlinked = sorted(
+            p.name
+            for p in FEATURES_DIR.glob("*.md")
+            if p.name != "README.md" and p.resolve() not in linked
+        )
+        self.assertEqual(unlinked, [], "features/*.md must be linked in features/README.md")
 
     def test_peer_row_keys_match_pydantic_model(self):
         self.assertEqual(set(ROW_KEYS), set(PeerRow.model_fields) - {"current", "missing"})
