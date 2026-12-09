@@ -50,6 +50,8 @@ Keep implementation details out of the map except where they change what the use
 - [Analyze results](./analyze-results.md) covers submitting a ticker and the 5-year metrics table from analyze JSON.
 - [Backend health](./backend-health.md) covers GET `/health` on the isolated FastAPI origin.
 - [Backend analyze](./backend-analyze.md) maps GET `/analyze/{ticker}` (live EDGAR default; fixture via env or CLI `--local`) plus `uv run longmuch analyze TICKER --local`.
+- [Backend contract](./backend-contract.md) covers GET `/contract` (`schema_version`, `groups`, and the locked metric labels).
+- [Backtest](./backtest.md) covers the static `/backtest` growth-of-$1 page built from `backtest-oe-yield.json`.
 - [Empty ticker](./empty-ticker.md) covers Analyze disabled when the input is empty.
 - [Sector table](./sector-table.md) covers GICS peer and sector comparison tables on ticker pages and `/sector/{slug}`.
 - [Share preview](./share-preview.md) covers canonical ticker URLs, Open Graph / Twitter card tags, and the 1200×630 share image.

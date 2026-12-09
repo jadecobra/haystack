@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { formatBuiltLabel } from "@/lib/formatBuilt";
-import { parseSicQuery, sicForTicker, sicIndustryName } from "@/lib/screenSic";
+import { parseSicQuery } from "@/lib/screenSic";
 import { indexLabel, parseScreenIndex, type ScreenIndex } from "@/lib/sectorTable";
 import { buildScreenSummary } from "@/lib/screenSummary";
 import { SCREEN_INDEXES, tierRows, type ScreenModel } from "./screen-model";
@@ -64,15 +64,12 @@ export function ScreenView(props: ScreenViewProps) {
         ? `Could not load the ${indexLabel(activeIndex)} screen.`
         : "Screen snapshot is empty.";
 
-  const sicName =
-    sicFilter == null
-      ? null
-      : (data?.sicNames[String(sicFilter)] ?? sicIndustryName(sicFilter));
+  const sicName = sicFilter == null ? null : (data?.sicNames[String(sicFilter)] ?? null);
   const pricedRows = data ? tierRows(data, activeIndex) : [];
   const shownRows = pricedRows
     .filter((row) => !debtNone || row.debt_state === "zero")
     .filter((row) => !sectorFilter || row.sector === sectorFilter)
-    .filter((row) => sicFilter == null || (row.sic ?? sicForTicker(row.ticker)) === sicFilter);
+    .filter((row) => sicFilter == null || row.sic === sicFilter);
   const filtered = debtNone || Boolean(sectorFilter) || sicFilter != null;
   const unknownExcluded = pricedRows.filter((row) => row.debt_state === "unknown").length;
   const unranked = tier?.unranked ?? [];
