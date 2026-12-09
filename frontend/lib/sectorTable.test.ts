@@ -6,6 +6,7 @@ import {
   parseSectorRow, parseSectorScope, parseSectorSnapshot, resolveSlug, sectorCells,
   sectorOwnMissingNote, sectorSlug, groupCountNote, sectorTableHeading, sectorTableNote,
   sliceSnapshotByIndex, tickerIndex, topByGicsSector, debtCell, priceCell, SECTOR_TABLE_HEADERS,
+  sectorTableData, sectorTopData,
   DEBT_CELL_INDEX, DEBT_TOOLTIP_NA, DEBT_TOOLTIP_UNKNOWN, DEBT_TOOLTIP_NO_EQUITY,
   type SectorRow,
 } from "./sectorTable.ts";
@@ -389,5 +390,67 @@ describe("topByGicsSector (#211)", () => {
     assert.equal(utilsEntry.top, null);
     assert.equal(utilsEntry.total, 0);
     assert.equal(utilsEntry.href, "/sector/utilities?index=sp1500");
+  });
+});
+
+describe("sectorTableData and sectorTopData (#175)", () => {
+  const sp1500 = parseSectorSnapshot({
+    universe: "sp1500",
+    price_as_of: "2026-12-07",
+    rows: [
+      { ticker: "AAPL", fy: 2025, oe_yield: 0.03, sector: IT, sub_industry: HW, index: "sp500" },
+      { ticker: "DELL", fy: 2025, oe_yield: 0.08, sector: IT, sub_industry: HW, index: "sp500" },
+      { ticker: "MIDX", fy: 2025, oe_yield: 0.09, sector: IT, sub_industry: HW, index: "sp400" },
+    ],
+    excluded: [{ ticker: "SMLX", reason: "no facts", index: "sp600" }],
+  })!;
+  const slug = "technology-hardware-storage-and-peripherals";
+
+  it("builds both peer universes for a slug and keeps the page scope as the default", () => {
+    const data = sectorTableData(sp1500, { kind: "slug", slug, initialScope: "sp1500" });
+    assert.equal(data.kind, "slug");
+    assert.equal(data.current, null);
+    assert.equal(data.defaultScope, "sp1500");
+    assert.equal(data.priceAsOf, "2026-12-07");
+    assert.deepEqual(data.scopes.sp500.group?.rows.map((r) => r.ticker), ["DELL", "AAPL"]);
+    assert.deepEqual(data.scopes.sp1500?.group?.rows.map((r) => r.ticker), ["MIDX", "DELL", "AAPL"]);
+    assert.equal(data.scopes.sp500.ownMissingNote, null);
+  });
+
+  it("defaults a mid or small cap ticker to S&P 1500 and notes an excluded ticker", () => {
+    assert.equal(
+      sectorTableData(sp1500, { kind: "ticker", ticker: "midx", subIndustry: null, sector: null }).defaultScope,
+      "sp1500",
+    );
+    const aapl = sectorTableData(sp1500, { kind: "ticker", ticker: "aapl", subIndustry: null, sector: null });
+    assert.equal(aapl.current, "AAPL");
+    assert.equal(aapl.defaultScope, "sp500");
+    const smlx = sectorTableData(sp1500, { kind: "ticker", ticker: "SMLX", subIndustry: HW, sector: IT });
+    assert.equal(smlx.scopes.sp500.ownMissingNote, null);
+    assert.equal(
+      smlx.scopes.sp1500?.ownMissingNote,
+      "SMLX is not in the snapshot: no SEC annual facts or no price for it.",
+    );
+  });
+
+  it("offers only S&P 500 for a legacy snapshot and no group without a snapshot", () => {
+    const legacy = parseSectorSnapshot({
+      universe: "sp500",
+      rows: [{ ticker: "AAPL", fy: 2025, oe_yield: 0.03, sector: IT, sub_industry: HW }],
+    })!;
+    const data = sectorTableData(legacy, { kind: "slug", slug, initialScope: "sp1500" });
+    assert.equal(data.scopes.sp1500, undefined);
+    assert.equal(data.scopes.sp500.group?.rows.length, 1);
+    const missing = sectorTableData(null, { kind: "slug", slug, initialScope: "sp500" });
+    assert.deepEqual(missing.scopes, { sp500: { group: null, ownMissingNote: null } });
+  });
+
+  it("matches topByGicsSector per scope for /sectors", () => {
+    const data = sectorTopData(sp1500);
+    assert.equal(data.priceAsOf, "2026-12-07");
+    assert.deepEqual(data.scopes.sp500, topByGicsSector(sliceSnapshotByIndex(sp1500, "sp500").rows, "sp500"));
+    const itTop = data.scopes.sp1500?.find((e) => e.sector === IT);
+    assert.equal(itTop?.top?.ticker, "MIDX");
+    assert.equal(itTop?.href, "/sector/information-technology?index=sp1500");
   });
 });

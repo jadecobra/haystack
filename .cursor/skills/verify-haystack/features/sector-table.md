@@ -1,6 +1,6 @@
 # Sector comparison table (#43)
 
-`/sector/{slug}` and the `/{TICKER}` section render from the daily screen snapshot (`/api/screen/sp500-oe-yield`, static JSON with a seed fallback; no new API). Rows are S&P 500 only, grouped by GICS from the S&P map, sorted by OE yield (blank-OE rows last, #52). Ticker-page tables cap at 40 and always keep the page's own row. Standalone `/sector/{slug}` pages are uncapped.
+`/sector/{slug}` and the `/{TICKER}` section render from the daily screen snapshot (`sp1500-oe-yield`, falling back to `sp500-oe-yield`, then to the committed seed). `/sector/{slug}` and `/sectors` load it in Server Components (`frontend/app/utils/screen-snapshot.ts`) and send only the S&P 500 and S&P 1500 groups to the browser. The `/{TICKER}` section fetches `/api/screen/sp1500-oe-yield` in the browser after a GICS analyze succeeds. Rows are grouped by GICS from the S&P map and sorted by OE yield (blank-OE rows last, #52), with an `S&P 500` / `S&P 1500` scope toggle. Ticker-page tables cap at 40 and always keep the page's own row. Standalone `/sector/{slug}` pages are uncapped.
 
 - **Columns:** Ticker, Name, OE yield, Payback (yrs), NI / equity, Debt / equity, FY. D/E folds in no-debt (#51): `0 (no debt)` only for debt_state zero, the ratio for positive debt, and `—` with a `title` tooltip for n/a (financials), unknown, or debt with equity <= 0 (`[data-testid="sector-de"]`).
 - **Slug resolution:** a slug matches a sub-industry first, then a sector (`technology-hardware-storage-and-peripherals`, `information-technology`).

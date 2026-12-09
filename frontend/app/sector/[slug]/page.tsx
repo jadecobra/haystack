@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import { indexLabel, parseSectorScope } from "@/lib/sectorTable";
+import { Suspense } from "react";
+import { indexLabel, parseSectorScope, sectorTableData, type SectorScope } from "@/lib/sectorTable";
 import { PageShell, TextLink } from "../../components";
 import { SectorTable } from "../../sector-table";
+import { loadScreenSnapshot } from "../../utils/screen-snapshot";
 
 type Params = { slug: string };
 type SearchParams = { index?: string | string[] };
@@ -19,6 +21,13 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
     title: `${titleFromSlug(slug)} · S&P sector table - LongMuch`,
     description: "S&P 500 and S&P 1500 names in one GICS group, by owner-earnings yield, from the daily screen snapshot.",
   };
+}
+
+async function SlugSectorTable({ slug, initialScope }: { slug: string; initialScope: SectorScope }) {
+  const loaded = await loadScreenSnapshot();
+  return (
+    <SectorTable data={sectorTableData(loaded?.snap ?? null, { kind: "slug", slug, initialScope })} />
+  );
 }
 
 export default async function SectorPage({
@@ -51,7 +60,13 @@ export default async function SectorPage({
         Debt/equity is total debt over total equity for those years. Grouped by GICS across S&P 500
         or S&P 1500.
       </p>
-      <SectorTable kind="slug" slug={slug} initialScope={initialScope} />
+      <Suspense
+        fallback={
+          <p className="text-zinc-400" data-testid="sector-table-loading">Working…</p>
+        }
+      >
+        <SlugSectorTable slug={slug} initialScope={initialScope} />
+      </Suspense>
     </PageShell>
   );
 }

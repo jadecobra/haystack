@@ -654,3 +654,76 @@ export function sectorOwnMissingNote(
   }
   return null;
 }
+
+/** One view per peer universe. sp1500 is present only when the snapshot covers S&P 1500. */
+export type ScopeViews<T> = { sp500: T; sp1500?: T };
+
+function viewsByScope<T>(
+  snap: SectorSnapshot | null,
+  view: (scope: SectorScope) => T,
+): ScopeViews<T> {
+  return snap?.universe === "sp1500"
+    ? { sp500: view("sp500"), sp1500: view("sp1500") }
+    : { sp500: view("sp500") };
+}
+
+export type SectorTarget =
+  | { kind: "ticker"; ticker: string; subIndustry: string | null; sector: string | null }
+  | { kind: "slug"; slug: string; initialScope: SectorScope };
+
+export type SectorScopeView = { group: SectorGroup | null; ownMissingNote: string | null };
+
+/** What the sector comparison table renders for one ticker or slug, computed from one snapshot. */
+export type SectorTableData = {
+  kind: SectorTarget["kind"];
+  current: string | null;
+  defaultScope: SectorScope;
+  priceAsOf: string | null;
+  scopes: ScopeViews<SectorScopeView>;
+};
+
+export function sectorTableData(
+  snap: SectorSnapshot | null,
+  target: SectorTarget,
+): SectorTableData {
+  const current = target.kind === "ticker" ? target.ticker.toUpperCase() : null;
+  const ownIndex = snap && target.kind === "ticker" ? tickerIndex(snap, target.ticker) : null;
+  return {
+    kind: target.kind,
+    current,
+    defaultScope:
+      target.kind === "slug"
+        ? target.initialScope
+        : ownIndex === "sp400" || ownIndex === "sp600"
+          ? "sp1500"
+          : "sp500",
+    priceAsOf: snap?.priceAsOf ?? null,
+    scopes: viewsByScope(snap, (scope) => {
+      if (!snap) return { group: null, ownMissingNote: null };
+      const rows = sliceSnapshotByIndex(snap, scope).rows;
+      const group =
+        target.kind === "ticker"
+          ? groupForTicker(rows, target.ticker, target.subIndustry, target.sector)
+          : resolveSlug(rows, target.slug);
+      return {
+        group,
+        ownMissingNote: group ? sectorOwnMissingNote(snap, group, current, scope) : null,
+      };
+    }),
+  };
+}
+
+/** Top name per GICS sector for each peer universe in the snapshot (/sectors). */
+export type SectorTopData = {
+  priceAsOf: string | null;
+  scopes: ScopeViews<SectorTopEntry[]>;
+};
+
+export function sectorTopData(snap: SectorSnapshot): SectorTopData {
+  return {
+    priceAsOf: snap.priceAsOf,
+    scopes: viewsByScope(snap, (scope) =>
+      topByGicsSector(sliceSnapshotByIndex(snap, scope).rows, scope),
+    ),
+  };
+}
