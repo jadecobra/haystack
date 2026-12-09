@@ -18,6 +18,7 @@ from app.metrics import (
     compute_year,
 )
 from app.sources import analyze
+from tests.narrow import number
 
 
 class TestMetrics(unittest.TestCase):
@@ -50,18 +51,18 @@ class TestMetrics(unittest.TestCase):
             "cash": 8,
         }
         year = compute_year(stmt, 0.05, previous_close=100.0)
-        self.assertAlmostEqual(year["Net Income / Revenue"], 0.1)
-        self.assertAlmostEqual(year["Shares Outstanding"], 10)
-        self.assertAlmostEqual(year["Owner Earnings per Share"], 2.0)
-        self.assertAlmostEqual(year["Owner Earnings / Last Close Price"], 0.02)
-        self.assertAlmostEqual(year["Cash per Share / Last Close Price"], 0.008)
-        self.assertAlmostEqual(year["Revenue per Share / Last Close Price"], 0.1)
-        self.assertAlmostEqual(year["Dividends per Share / Last Close Price"], 0.005)
-        self.assertAlmostEqual(year["Net Income per Share / Last Close Price"], 0.01)
-        self.assertAlmostEqual(year["Assets per Share / Last Close Price"], 0.2)
-        self.assertAlmostEqual(year["Equity per Share / Last Close Price"], 0.05)
-        self.assertAlmostEqual(year[TREASURY_LABEL], 40.0)
-        self.assertAlmostEqual(year["30 Year Treasury (DGS30)"], 0.05)
+        self.assertAlmostEqual(number(year["Net Income / Revenue"]), 0.1)
+        self.assertAlmostEqual(number(year["Shares Outstanding"]), 10)
+        self.assertAlmostEqual(number(year["Owner Earnings per Share"]), 2.0)
+        self.assertAlmostEqual(number(year["Owner Earnings / Last Close Price"]), 0.02)
+        self.assertAlmostEqual(number(year["Cash per Share / Last Close Price"]), 0.008)
+        self.assertAlmostEqual(number(year["Revenue per Share / Last Close Price"]), 0.1)
+        self.assertAlmostEqual(number(year["Dividends per Share / Last Close Price"]), 0.005)
+        self.assertAlmostEqual(number(year["Net Income per Share / Last Close Price"]), 0.01)
+        self.assertAlmostEqual(number(year["Assets per Share / Last Close Price"]), 0.2)
+        self.assertAlmostEqual(number(year["Equity per Share / Last Close Price"]), 0.05)
+        self.assertAlmostEqual(number(year[TREASURY_LABEL]), 40.0)
+        self.assertAlmostEqual(number(year["30 Year Treasury (DGS30)"]), 0.05)
         rows = build_table([2024], {2024: stmt}, {2024: 0.05}, previous_close=100.0)
         self.assertEqual(len(rows), 40)
         self.assertEqual(rows[0]["metric"], "Owner Earnings / Last Close Price")
@@ -148,16 +149,16 @@ class TestMetrics(unittest.TestCase):
 
     def test_net_tangible_asset_value_normal_year(self):
         year = compute_year(self._ntav_stmt(), 0.05, previous_close=100.0)
-        self.assertAlmostEqual(year["Net Tangible Asset Value per Share"], 3.0)
+        self.assertAlmostEqual(number(year["Net Tangible Asset Value per Share"]), 3.0)
         self.assertAlmostEqual(
-            year["Net Tangible Asset Value per Share / Last Close Price"], 0.03
+            number(year["Net Tangible Asset Value per Share / Last Close Price"]), 0.03
         )
-        self.assertAlmostEqual(year["Last Close Price / Owner Earnings per Share"], 50.0)
-        self.assertAlmostEqual(year["Last Close Price / Cash per Share"], 125.0)
-        self.assertAlmostEqual(year["Last Close Price / Net Income per Share"], 100.0)
-        self.assertAlmostEqual(year["Last Close Price / Equity per Share"], 20.0)
-        self.assertAlmostEqual(year["Last Close Price / Assets per Share"], 5.0)
-        self.assertAlmostEqual(year["Last Close Price / Revenue per Share"], 10.0)
+        self.assertAlmostEqual(number(year["Last Close Price / Owner Earnings per Share"]), 50.0)
+        self.assertAlmostEqual(number(year["Last Close Price / Cash per Share"]), 125.0)
+        self.assertAlmostEqual(number(year["Last Close Price / Net Income per Share"]), 100.0)
+        self.assertAlmostEqual(number(year["Last Close Price / Equity per Share"]), 20.0)
+        self.assertAlmostEqual(number(year["Last Close Price / Assets per Share"]), 5.0)
+        self.assertAlmostEqual(number(year["Last Close Price / Revenue per Share"]), 10.0)
         rows = build_table([2024], {2024: self._ntav_stmt()}, {2024: 0.05}, previous_close=100.0)
         ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
         self.assertEqual(ntav["values"]["2024"], "$3.00")
@@ -170,7 +171,7 @@ class TestMetrics(unittest.TestCase):
         year = compute_year(
             self._ntav_stmt(goodwill=None), 0.05, previous_close=100.0
         )
-        self.assertAlmostEqual(year["Net Tangible Asset Value per Share"], 4.0)
+        self.assertAlmostEqual(number(year["Net Tangible Asset Value per Share"]), 4.0)
 
     def test_net_tangible_asset_value_missing_equity_is_blank(self):
         year = compute_year(
@@ -193,7 +194,7 @@ class TestMetrics(unittest.TestCase):
             0.05,
             previous_close=100.0,
         )
-        self.assertAlmostEqual(year["Net Tangible Asset Value per Share"], -3.0)
+        self.assertAlmostEqual(number(year["Net Tangible Asset Value per Share"]), -3.0)
         rows = build_table(
             [2024],
             {2024: self._ntav_stmt(stockholders_equity=10, goodwill=30)},
@@ -606,6 +607,7 @@ class TestQuote(unittest.TestCase):
         ):
             quote = previous_close("AAPL")
         self.assertIsNotNone(quote)
+        assert quote is not None
         self.assertEqual(quote["price"], 319.97)
         self.assertIsNone(quote["as_of"])
         self.assertTrue(any("yahoo.com" in c[0] for c in calls))
@@ -627,6 +629,7 @@ class TestQuote(unittest.TestCase):
         ):
             quote = previous_close("AAPL")
         self.assertIsNotNone(quote)
+        assert quote is not None
         self.assertEqual(quote["price"], 319.97)
         self.assertIsNone(quote["as_of"])
 
@@ -642,6 +645,7 @@ class TestQuote(unittest.TestCase):
         ):
             quote = previous_close("AAPL")
         self.assertIsNotNone(quote)
+        assert quote is not None
         self.assertEqual(quote["price"], 319.97)
         self.assertEqual(quote["as_of"], "2025-09-04")
         self.assertTrue(all("nasdaq.com" not in c[0] for c in calls))
@@ -653,6 +657,7 @@ class TestQuote(unittest.TestCase):
         with mock.patch("app.quote.httpx.Client", self._yahoo_client(227.16, calls=calls)):
             quote = previous_close("AAPL")
         self.assertIsNotNone(quote)
+        assert quote is not None
         self.assertEqual(quote["price"], 227.16)
         self.assertEqual(quote["as_of"], "2025-09-04")
         self.assertEqual(len(calls), 1)
@@ -677,6 +682,7 @@ class TestQuote(unittest.TestCase):
         ):
             quote = previous_close("AAPL")
         self.assertIsNotNone(quote)
+        assert quote is not None
         self.assertEqual(quote["price"], 352.45)
         self.assertEqual(quote["as_of"], "2026-11-19")
         self.assertTrue(any(urlsplit(c[0]).hostname == "quote.cnbc.com" for c in calls))

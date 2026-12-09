@@ -10,6 +10,7 @@ import time
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 from unittest import mock
 from urllib.parse import urlsplit
 
@@ -385,7 +386,7 @@ class TestPostFilingSplits(unittest.TestCase):
         payload = _sndk_payload()
         self.assertEqual(edgar.latest_filed(payload), date(2026, 8, 17))
 
-        rows = {
+        rows: dict[int, dict[str, Any]] = {
             2026: {
                 "shares": 100.0,
                 "dividends_per_share": 0.8,

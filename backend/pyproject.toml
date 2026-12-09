@@ -31,3 +31,6 @@ dev = [
 
 [tool.ruff.lint]
 extend-select = ["ERA001", "PGH003", "PGH004"]
+
+[tool.mypy]
+check_untyped_defs = true

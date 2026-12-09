@@ -265,6 +265,7 @@ class NegativeAverageConservativeTests(unittest.TestCase):
         years = ["2025", "2024", "2023"]
         rows = [{"metric": OE_PER_SHARE, "raw": {"2025": 2.0, "2024": -5.0, "2023": -4.0}}]
         block = build_payback(price=50.0, years=years, rows=rows, treasury_rate_decimal=0.05)
+        assert block is not None
         self.assertEqual(block["years_at_latest"], 25.0)
         self.assertIsNone(block["years_at_5y_avg"])
         self.assertIsNone(block["years_conservative"])

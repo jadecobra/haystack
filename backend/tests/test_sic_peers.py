@@ -1,6 +1,7 @@
 """SEC SIC peers for non-S&P tickers (#54)."""
 
 import unittest
+from typing import Any
 
 from app import sic_peers, us_taxonomy
 from app.sources import _safe_peers
@@ -98,7 +99,7 @@ class WidenThresholdTests(unittest.TestCase):
 
 class LatestRevenueTests(unittest.TestCase):
     def test_newest_year_wins_max_tag(self):
-        frames = {
+        frames: dict[int, dict[str, list[dict[str, Any]]]] = {
             2025: {
                 "Revenues": [{"cik": 1, "val": 10, "end": "2025-12-31"}],
                 "SalesRevenueNet": [{"cik": 1, "val": 12, "end": "2025-12-31"}],
@@ -132,6 +133,7 @@ class RuntimeTests(unittest.TestCase):
             "sics": {"5651": "Retail-Family Clothing Stores"},
         }
         b = sic_peers.sic_peers_for("ddd.p", data)
+        assert b is not None
         self.assertEqual(b["basis"], "sic3")  # 3 same-SIC peers < MIN_PEERS (5)
         self.assertEqual(b["group"], "SIC 565x")
         self.assertEqual(b["sub_industry"], "Retail-Family Clothing Stores")
@@ -144,11 +146,14 @@ class RuntimeTests(unittest.TestCase):
     def test_committed_map_every_ticker_including_sp500(self):
         b = _safe_peers("CRWV")
         self.assertIsNotNone(b, "CRWV")
+        assert b is not None
         self.assertIn(b["basis"], ("icb", "icb_sector"))
         self.assertGreaterEqual(len(b["peers"]), 1)
         self.assertLessEqual(len(b["peers"]), sic_peers.MAX_PEERS)
         for t in ("LULU", "AAPL", "JPM", "BRK.B", "GME"):
-            self.assertEqual(_safe_peers(t)["basis"], "gics", t)
+            block = _safe_peers(t)
+            assert block is not None
+            self.assertEqual(block["basis"], "gics", t)
 
     def test_no_network_at_lookup(self):
         from app import edgar
@@ -267,6 +272,7 @@ class IcbRankTests(unittest.TestCase):
             "sics": {"7372": "Prepackaged Software"},
         }
         block = sic_peers.sic_peers_for("A1", data, taxonomy=tax)
+        assert block is not None
         self.assertEqual(block["basis"], "icb_sector")
         self.assertEqual(block["group"], "Information Technology")
         self.assertEqual(block["sub_industry"], "Niche Software")
@@ -324,6 +330,7 @@ class IcbRankTests(unittest.TestCase):
             "sics": {"7372": "Prepackaged Software"},
         }
         block = sic_peers.sic_peers_for("P0", data, taxonomy=tax)
+        assert block is not None
         self.assertEqual(block["basis"], "icb")
         self.assertEqual(block["group"], "Computer Software")
         self.assertEqual(block["sub_industry"], "Computer Software")
@@ -349,6 +356,7 @@ class IcbRankTests(unittest.TestCase):
         ):
             block = sic_peers.sic_peers_for("CRWV", data)
         self.assertIsNotNone(block)
+        assert block is not None
         self.assertEqual(block["basis"], "sic")
         self.assertEqual(block["group"], "Prepackaged Software")
         self.assertEqual(block["sub_industry"], "Prepackaged Software")
@@ -384,6 +392,7 @@ class GicsAndNullSicTests(unittest.TestCase):
         data = {"tickers": {"G1": "1"}, "companies": cos, "sics": {}}
         block = sic_peers.sic_peers_for("G1", data, taxonomy=tax, constituents=cons)
         self.assertIsNotNone(block)
+        assert block is not None
         self.assertEqual(block["basis"], "gics")
         self.assertEqual(block["group"], "Information Technology")
         self.assertEqual(block["sub_industry"], "Systems Software")
@@ -447,7 +456,7 @@ class GicsAndNullSicTests(unittest.TestCase):
             732712: {"sic": "4813", "sicDescription": "TELEPHONE COMMUNICATIONS"},
             9999999: {"sic": "7372", "sicDescription": "PREPACKAGED SOFTWARE"},
         }
-        frames = {
+        frames: dict[int, dict[str, list[dict[str, Any]]]] = {
             2025: {
                 "Revenues": [
                     {"cik": 1051512, "val": 1_228_207_000, "end": "2025-12-31"},
@@ -487,6 +496,7 @@ class GicsAndNullSicTests(unittest.TestCase):
             "TDS", built, taxonomy=tax, constituents=cons
         )
         self.assertIsNotNone(block)
+        assert block is not None
         self.assertEqual(block["basis"], "gics")
         self.assertEqual([p["ticker"] for p in block["peers"]], ["VZ"])
 

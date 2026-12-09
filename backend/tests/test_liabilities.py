@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 from app.edgar import map_companyfacts_to_statements
+from tests.narrow import number
 
 
 def _usd(fy: int, val: float) -> dict:
@@ -38,7 +39,7 @@ class TestMissingLiabilitiesTag(unittest.TestCase):
         row = statements[2025]
         self.assertEqual(row["total_liabilities"], 61_300_000_000)
         self.assertEqual(row["equity"], -1_800_000_000)
-        self.assertGreater(row["total_liabilities"], row["debt"])
+        self.assertGreater(number(row["total_liabilities"]), number(row["debt"]))
 
     def test_nci_equity_preferred_for_residual(self):
         payload = _facts(

@@ -26,6 +26,8 @@ def should_run_track(event: str, conclusion: str) -> bool:
 
 
 class TestMainRedIssueGuard(unittest.TestCase):
+    text: str
+
     @classmethod
     def setUpClass(cls):
         cls.text = WORKFLOW.read_text(encoding="utf-8")

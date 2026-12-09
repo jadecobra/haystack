@@ -10,9 +10,11 @@ Goldens are checked against the 10-K per-share figures:
 from __future__ import annotations
 
 import unittest
+from typing import Any
 
 from app import edgar, share_classes
 from app.sp1500_map import load_constituents
+from tests.narrow import number
 
 ENTRY = {
     "traded_class": "x:B",
@@ -70,14 +72,14 @@ class TestGoldensFromSeed(unittest.TestCase):
         shares, _how, accn = by_year[2025]
         self.assertEqual(accn, "0001193125-26-083899")
         self.assertEqual(shares, 2_157_335_139)
-        self.assertAlmostEqual(66_968e6 / shares, 31.04, places=2)
+        self.assertAlmostEqual(66_968e6 / number(shares), 31.04, places=2)
 
     def test_v_fy2025_matches_10k(self):
         shares, how, accn = share_classes.shares_by_year("1403161")[2025]
         self.assertEqual(accn, "0001403161-25-000089")
         self.assertEqual(shares, 1_966e6)
         self.assertIn("as-converted", how)
-        self.assertAlmostEqual(20_058e6 / shares, 10.20, places=2)
+        self.assertAlmostEqual(20_058e6 / number(shares), 10.20, places=2)
 
     def test_targets_have_latest_year(self):
         for cik, year in (("1701605", 2025), ("922621", 2025), ("16918", 2026)):
@@ -99,7 +101,7 @@ class TestGoldensFromSeed(unittest.TestCase):
             self.assertEqual(accn, exp_accn)
             self.assertEqual(shares, exp_shares)
             self.assertIn("diluted traded class", how)
-        st = {y: {"shares": None} for y in range(2019, 2025)}
+        st: dict[int, dict[str, Any]] = {y: {"shares": None} for y in range(2019, 2025)}
         st[2025] = {"shares": 140_621_000.0}
         share_classes.apply("1609711", st)
         for year, (exp_shares, _exp_accn) in expected.items():
@@ -114,7 +116,7 @@ class TestGoldensFromSeed(unittest.TestCase):
                 self.assertGreater(shares or 0, 0, (cik, year, how))
 
     def test_apply_fills_only_missing_years(self):
-        st = {2025: {"shares": None}, 2024: {"shares": 123.0}}
+        st: dict[int, dict[str, Any]] = {2025: {"shares": None}, 2024: {"shares": 123.0}}
         share_classes.apply("1403161", st)
         self.assertEqual(st[2025]["shares"], 1_966e6)
         self.assertEqual(st[2024]["shares"], 123.0)
