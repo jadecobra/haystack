@@ -441,7 +441,7 @@ const haystackPlugin = {
       },
       create(context) {
         const relPath = path
-          .relative(context.cwd, context.filename)
+          .relative(import.meta.dirname, context.filename)
           .replace(/\\/g, "/");
         const budget =
           EFFECT_AND_TIMER_ALLOWLIST[relPath] ?? ZERO_EFFECT_TIMER_BUDGET;

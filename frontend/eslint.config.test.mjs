@@ -5,16 +5,17 @@ import { ESLint } from "eslint";
 import { EFFECT_AND_TIMER_ALLOWLIST } from "./eslint.config.mjs";
 
 const FRONTEND_DIR = import.meta.dirname;
+const REPO_ROOT = path.dirname(FRONTEND_DIR);
 
-function createLinter() {
+function createLinter(cwd = FRONTEND_DIR) {
   return new ESLint({
-    cwd: FRONTEND_DIR,
+    cwd,
     overrideConfigFile: path.join(FRONTEND_DIR, "eslint.config.mjs"),
   });
 }
 
-async function lintSnippet(relPath, code) {
-  const eslint = createLinter();
+async function lintSnippet(relPath, code, cwd) {
+  const eslint = createLinter(cwd);
   const [result] = await eslint.lintText(code, {
     filePath: path.join(FRONTEND_DIR, relPath),
   });
@@ -80,6 +81,24 @@ describe("frontend eslint boundaries (#168)", () => {
     );
     assert.equal(hits.length, 1);
     assert.match(hits[0].message, /exceeds allowlist cap \(1\)/);
+  });
+
+  it("resolves allowlist paths from the config directory when ESLint runs from the repo root (#179)", async () => {
+    const messages = await lintSnippet(
+      "app/sector-table.tsx",
+      [
+        'import { useEffect } from "react";',
+        "export function SectorTable() {",
+        "  useEffect(() => {}, []);",
+        "  return null;",
+        "}",
+      ].join("\n"),
+      REPO_ROOT,
+    );
+    const hits = messages.filter(
+      (m) => m.ruleId === "haystack/no-unapproved-effects-or-timers",
+    );
+    assert.deepEqual(hits, []);
   });
 
   it("forbids setInterval in allowlist and in removed elapsed hook (#176)", async () => {
