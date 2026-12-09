@@ -1,5 +1,6 @@
 """Docs must quote LOCKED_LABELS, match workflows and data files, and not revive dropped stack claims."""
 
+import json
 import os
 import re
 import unittest
@@ -9,13 +10,14 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from app.main import AnalysisResponse, PeerRow, app
-from app.metrics import LOCKED_LABELS, SCHEMA_VERSION
+from app.metrics import LOCKED_LABELS, SCHEMA_VERSION, groups_payload
 from app.peer_metrics import ROW_KEYS
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = (ROOT / "spec.md").read_text()
 README = (ROOT / "README.md").read_text()
 LOCKED_LABELS_TS = (ROOT / "frontend" / "lib" / "locked-labels.ts").read_text()
+LOCKED_GROUPS_TS = (ROOT / "frontend" / "lib" / "locked-groups.ts").read_text()
 METRICS_CATALOG_TS = (
     ROOT / "frontend" / "lib" / "metrics-catalog.ts"
 ).read_text()
@@ -92,6 +94,11 @@ class TestDocsContract(unittest.TestCase):
     def test_frontend_locked_labels_match_contract(self):
         listed = _ts_string_literals(LOCKED_LABELS_TS)
         self.assertEqual(listed, list(LOCKED_LABELS))
+
+    def test_frontend_locked_groups_match_contract(self):
+        literal = LOCKED_GROUPS_TS.split("LOCKED_GROUPS: readonly LockedGroup[] = ", 1)[1]
+        listed = json.loads(literal.rsplit(";", 1)[0])
+        self.assertEqual(listed, groups_payload())
 
     def test_metrics_catalog_labels_match_contract(self):
         listed = re.findall(r'label:\s*"([^"]+)"', METRICS_CATALOG_TS)

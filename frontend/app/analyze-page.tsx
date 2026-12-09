@@ -50,6 +50,7 @@ import {
   type AnalyzeSkeleton,
 } from '../lib/analyzeFlow';
 import Link from 'next/link';
+import { LOCKED_GROUPS, type LockedGroup as MetricGroup } from '../lib/locked-groups';
 
 import {
   startTransition,
@@ -65,12 +66,6 @@ type MetricRow = {
   metric: string;
   values: Record<string, string>;
   raw?: Record<string, number | null>;
-};
-
-type MetricGroup = {
-  id: string;
-  title: string;
-  labels: string[];
 };
 
 type Analysis = {
@@ -97,14 +92,6 @@ type Analysis = {
 
 const WAIT_STATUS = 'Working…';
 
-type ContractPayload = {
-  schema_version: string;
-  labels: string[];
-  row_count: number;
-  treasury_label: string;
-  groups: MetricGroup[];
-};
-
 const PLACEHOLDER_YEARS = ['…', '…', '…', '…', '…'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -119,30 +106,6 @@ function parseMetricGroup(value: unknown): MetricGroup | null {
     return null;
   }
   return { id, title, labels };
-}
-
-function parseContract(value: unknown): ContractPayload | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.schema_version !== 'string') return null;
-  if (!Array.isArray(value.labels) || !value.labels.every((l) => typeof l === 'string')) {
-    return null;
-  }
-  if (typeof value.row_count !== 'number') return null;
-  if (typeof value.treasury_label !== 'string') return null;
-  if (!Array.isArray(value.groups)) return null;
-  const groups: MetricGroup[] = [];
-  for (const group of value.groups) {
-    const parsed = parseMetricGroup(group);
-    if (!parsed) return null;
-    groups.push(parsed);
-  }
-  return {
-    schema_version: value.schema_version,
-    labels: value.labels,
-    row_count: value.row_count,
-    treasury_label: value.treasury_label,
-    groups,
-  };
 }
 
 function parseAnalysis(value: unknown): Analysis | null {
@@ -308,7 +271,7 @@ function parsePayback(value: unknown): PaybackBlock | null | undefined {
 }
 
 function buildTableRows(args: {
-  groups: MetricGroup[];
+  groups: readonly MetricGroup[];
   years: string[];
   rows: MetricRow[] | null;
   treasuryLabel?: string;
@@ -397,28 +360,24 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
     ? normalizeTickerSegment(initialTicker) ?? ''
     : '';
   const [ticker, setTicker] = useState(seeded);
-  const flowRef = useRef<AnalyzeFlowState<Analysis, MetricGroup>>(
+  const flowRef = useRef<AnalyzeFlowState<Analysis>>(
     createInitialAnalyzeFlowState(),
   );
-  const [flow, setFlow] = useState<AnalyzeFlowState<Analysis, MetricGroup>>(
+  const [flow, setFlow] = useState<AnalyzeFlowState<Analysis>>(
     createInitialAnalyzeFlowState,
   );
   const view = flow.view;
 
-  const groupsCacheRef = useRef<MetricGroup[]>([]);
-  // Render-safe mirror of groupsCacheRef (react-hooks/refs: no ref reads in render).
-  const [cachedGroups, setCachedGroups] = useState<MetricGroup[]>([]);
   const [peerSort, setPeerSort] = useState<PeerSortKey>('oe_yield');
   const [sectorSnap, setSectorSnap] = useState<SectorSnapshot | null>(null);
   const yearsCacheRef = useRef<string[]>([]);
-  const contractPromiseRef = useRef<Promise<MetricGroup[]> | null>(null);
   const analyzeAbortRef = useRef<AbortController | null>(null);
   const autoRanRef = useRef(false);
 
   const dispatchFlow = useCallback(
     (
-      event: AnalyzeFlowEvent<Analysis, MetricGroup>,
-    ): AnalyzeFlowState<Analysis, MetricGroup> => {
+      event: AnalyzeFlowEvent<Analysis>,
+    ): AnalyzeFlowState<Analysis> => {
       const next = reduceAnalyzeFlow(flowRef.current, event);
       flowRef.current = next;
       startTransition(() => {
@@ -429,43 +388,6 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
     [],
   );
 
-  const loadContractGroups = useCallback((): Promise<MetricGroup[]> => {
-    if (groupsCacheRef.current.length > 0) {
-      return Promise.resolve(groupsCacheRef.current);
-    }
-    if (contractPromiseRef.current) {
-      return contractPromiseRef.current;
-    }
-    const promise = fetch('/api/contract')
-      .then(async (response) => {
-        const raw: unknown = await response.json();
-        if (!response.ok) {
-          contractPromiseRef.current = null;
-          return [] as MetricGroup[];
-        }
-        const contract = parseContract(raw);
-        if (!contract) {
-          contractPromiseRef.current = null;
-          return [] as MetricGroup[];
-        }
-        groupsCacheRef.current = contract.groups;
-        startTransition(() => {
-          setCachedGroups(contract.groups);
-        });
-        return contract.groups;
-      })
-      .catch(() => {
-        contractPromiseRef.current = null;
-        return [] as MetricGroup[];
-      });
-    contractPromiseRef.current = promise;
-    return promise;
-  }, []);
-
-  useEffect(() => {
-    void loadContractGroups();
-  }, [loadContractGroups]);
-
   const runAnalyze = useCallback(
     async (rawSymbol: string) => {
       const symbol = normalizeTickerSegment(rawSymbol);
@@ -474,8 +396,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
       setTicker(symbol);
       analyzeAbortRef.current?.abort();
       const startedAt = Date.now();
-      const skeleton: AnalyzeSkeleton<MetricGroup> = {
-        groups: groupsCacheRef.current,
+      const skeleton: AnalyzeSkeleton = {
         years:
           yearsCacheRef.current.length > 0
             ? yearsCacheRef.current
@@ -488,10 +409,6 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
         skeleton,
       });
       const requestId = started.requestId;
-
-      void loadContractGroups().then((groups) => {
-        dispatchFlow({ type: 'contract_groups', startedAt, groups });
-      });
 
       const stillCurrent = () => flowRef.current.requestId === requestId;
 
@@ -555,12 +472,6 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
             fallbackMessage: 'Backend returned no metric table',
           });
           if (next.view.kind === 'ready') {
-            if (result.groups?.length) {
-              groupsCacheRef.current = result.groups;
-              startTransition(() => {
-                setCachedGroups(result.groups!);
-              });
-            }
             yearsCacheRef.current = result.years;
             syncSharePath(displayTicker);
             if (result.classification?.scheme === 'gics') {
@@ -595,7 +506,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
         }
       }
     },
-    [dispatchFlow, loadContractGroups],
+    [dispatchFlow],
   );
 
   useEffect(() => {
@@ -618,12 +529,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
   const ready = view.kind === 'ready' ? view.data : null;
   const errorMessage = view.kind === 'error' ? view.message : null;
 
-  const displayGroups =
-    view.kind === 'waiting'
-      ? view.skeleton.groups
-      : ready?.groups?.length
-        ? ready.groups
-        : cachedGroups;
+  const displayGroups = ready?.groups?.length ? ready.groups : LOCKED_GROUPS;
   const displayYears =
     view.kind === 'waiting'
       ? view.skeleton.years
