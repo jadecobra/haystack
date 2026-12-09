@@ -15,8 +15,15 @@ export const LOCKED_GROUPS: readonly LockedGroup[] = [
       "Dividends per Share / Last Close Price",
       "Net Income per Share / Last Close Price",
       "Equity per Share / Last Close Price",
+      "Net Tangible Asset Value per Share / Last Close Price",
       "Assets per Share / Last Close Price",
-      "Revenue per Share / Last Close Price"
+      "Revenue per Share / Last Close Price",
+      "Last Close Price / Owner Earnings per Share",
+      "Last Close Price / Cash per Share",
+      "Last Close Price / Net Income per Share",
+      "Last Close Price / Equity per Share",
+      "Last Close Price / Assets per Share",
+      "Last Close Price / Revenue per Share"
     ]
   },
   {
@@ -59,6 +66,7 @@ export const LOCKED_GROUPS: readonly LockedGroup[] = [
       "Dividends per Share",
       "Net Income per Share",
       "Equity per Share",
+      "Net Tangible Asset Value per Share",
       "Assets per Share",
       "Revenue per Share",
       "Liabilities per Share",
