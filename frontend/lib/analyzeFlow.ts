@@ -1,7 +1,6 @@
 export const MAX_ANALYZE_RETRIES = 1;
 
-export type AnalyzeSkeleton<TGroup = unknown> = {
-  groups: TGroup[];
+export type AnalyzeSkeleton = {
   years: string[];
 };
 
@@ -11,40 +10,30 @@ export type AnalyzePayload = {
   years: readonly string[];
 };
 
-export type AnalyzeView<
-  TData extends AnalyzePayload = AnalyzePayload,
-  TGroup = unknown,
-> =
+export type AnalyzeView<TData extends AnalyzePayload = AnalyzePayload> =
   | { kind: 'idle' }
   | {
       kind: 'waiting';
       ticker: string;
       startedAt: number;
-      skeleton: AnalyzeSkeleton<TGroup>;
+      skeleton: AnalyzeSkeleton;
     }
   | { kind: 'ready'; data: TData }
   | { kind: 'error'; message: string };
 
-export type AnalyzeFlowState<
-  TData extends AnalyzePayload = AnalyzePayload,
-  TGroup = unknown,
-> = {
+export type AnalyzeFlowState<TData extends AnalyzePayload = AnalyzePayload> = {
   requestId: number;
   retries: number;
-  view: AnalyzeView<TData, TGroup>;
+  view: AnalyzeView<TData>;
 };
 
-export type AnalyzeFlowEvent<
-  TData extends AnalyzePayload = AnalyzePayload,
-  TGroup = unknown,
-> =
+export type AnalyzeFlowEvent<TData extends AnalyzePayload = AnalyzePayload> =
   | {
       type: 'start';
       ticker: string;
       startedAt: number;
-      skeleton: AnalyzeSkeleton<TGroup>;
+      skeleton: AnalyzeSkeleton;
     }
-  | { type: 'contract_groups'; startedAt: number; groups: TGroup[] }
   | {
       type: 'reply_ok';
       requestId: number;
@@ -55,10 +44,7 @@ export type AnalyzeFlowEvent<
   | { type: 'reply_product_error'; requestId: number; message: string }
   | { type: 'timeout'; requestId: number; message: string };
 
-export function createInitialAnalyzeFlowState<
-  TData extends AnalyzePayload = AnalyzePayload,
-  TGroup = unknown,
->(): AnalyzeFlowState<TData, TGroup> {
+export function createInitialAnalyzeFlowState<TData extends AnalyzePayload = AnalyzePayload>(): AnalyzeFlowState<TData> {
   return {
     requestId: 0,
     retries: 0,
@@ -66,13 +52,10 @@ export function createInitialAnalyzeFlowState<
   };
 }
 
-export function reduceAnalyzeFlow<
-  TData extends AnalyzePayload = AnalyzePayload,
-  TGroup = unknown,
->(
-  state: AnalyzeFlowState<TData, TGroup>,
-  event: AnalyzeFlowEvent<TData, TGroup>,
-): AnalyzeFlowState<TData, TGroup> {
+export function reduceAnalyzeFlow<TData extends AnalyzePayload = AnalyzePayload>(
+  state: AnalyzeFlowState<TData>,
+  event: AnalyzeFlowEvent<TData>,
+): AnalyzeFlowState<TData> {
   switch (event.type) {
     case 'start':
       return {
@@ -83,24 +66,6 @@ export function reduceAnalyzeFlow<
           ticker: event.ticker,
           startedAt: event.startedAt,
           skeleton: event.skeleton,
-        },
-      };
-    case 'contract_groups':
-      if (
-        state.view.kind !== 'waiting' ||
-        state.view.startedAt !== event.startedAt ||
-        event.groups.length === 0
-      ) {
-        return state;
-      }
-      return {
-        ...state,
-        view: {
-          ...state.view,
-          skeleton: {
-            ...state.view.skeleton,
-            groups: event.groups,
-          },
         },
       };
     case 'reply_ok':

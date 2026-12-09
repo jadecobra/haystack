@@ -9,8 +9,7 @@ import {
   type AnalyzePayload,
 } from "./analyzeFlow.ts";
 
-type TestGroup = { id: string; title: string; labels: string[] };
-type TestEvent = AnalyzeFlowEvent<AnalyzePayload, TestGroup>;
+type TestEvent = AnalyzeFlowEvent<AnalyzePayload>;
 
 const tickerArb = fc.constantFrom("AAPL", "MSFT", "GOOG", "NVDA");
 const startedAtArb = fc.integer({ min: 1, max: 5 });
@@ -21,15 +20,6 @@ const messageArb = fc.constantFrom(
   "Ticker not found",
   "Backend returned no metric table",
 );
-
-const groupArb: fc.Arbitrary<TestGroup> = fc.record({
-  id: fc.constantFrom("income", "cashflow"),
-  title: fc.constantFrom("Income", "Cash Flow"),
-  labels: fc.array(fc.constantFrom("Revenue", "Owner Earnings"), {
-    minLength: 1,
-    maxLength: 2,
-  }),
-});
 
 const payloadArb: fc.Arbitrary<AnalyzePayload> = fc.record({
   ticker: tickerArb,
@@ -78,17 +68,11 @@ const eventArb: fc.Arbitrary<TestEvent> = fc.oneof(
     ticker: tickerArb,
     startedAt: startedAtArb,
     skeleton: fc.record({
-      groups: fc.array(groupArb, { minLength: 0, maxLength: 2 }),
       years: fc.array(fc.constantFrom("2023", "2024", "…"), {
         minLength: 1,
         maxLength: 5,
       }),
     }),
-  }),
-  fc.record({
-    type: fc.constant("contract_groups" as const),
-    startedAt: startedAtArb,
-    groups: fc.array(groupArb, { minLength: 0, maxLength: 2 }),
   }),
   replyEventArb,
 );
@@ -100,8 +84,8 @@ describe("analyzeFlow state machine", () => {
     fc.assert(
       fc.property(eventListArb, replyEventArb, (events, reply) => {
         const state = events.reduce(
-          reduceAnalyzeFlow<AnalyzePayload, TestGroup>,
-          createInitialAnalyzeFlowState<AnalyzePayload, TestGroup>(),
+          reduceAnalyzeFlow<AnalyzePayload>,
+          createInitialAnalyzeFlowState<AnalyzePayload>(),
         );
         fc.pre(reply.requestId !== state.requestId);
         const next = reduceAnalyzeFlow(state, reply);
@@ -114,7 +98,7 @@ describe("analyzeFlow state machine", () => {
   it("retries each request at most once before transitioning to error", () => {
     fc.assert(
       fc.property(eventListArb, messageArb, fc.boolean(), (events, message, isTimeout) => {
-        let state = createInitialAnalyzeFlowState<AnalyzePayload, TestGroup>();
+        let state = createInitialAnalyzeFlowState<AnalyzePayload>();
         for (const event of events) {
           const prev = state;
           state = reduceAnalyzeFlow(state, event);
@@ -151,14 +135,14 @@ describe("analyzeFlow state machine", () => {
         }),
         (prefix, replies) => {
           let state = prefix.reduce(
-            reduceAnalyzeFlow<AnalyzePayload, TestGroup>,
-            createInitialAnalyzeFlowState<AnalyzePayload, TestGroup>(),
+            reduceAnalyzeFlow<AnalyzePayload>,
+            createInitialAnalyzeFlowState<AnalyzePayload>(),
           );
           state = reduceAnalyzeFlow(state, {
             type: "start",
             ticker: "AAPL",
             startedAt: 1,
-            skeleton: { groups: [], years: ["…"] },
+            skeleton: { years: ["…"] },
           });
 
           const activeId = state.requestId;
@@ -182,7 +166,7 @@ describe("analyzeFlow state machine", () => {
   it("never enters ready with empty rows or empty years", () => {
     fc.assert(
       fc.property(eventListArb, (events) => {
-        let state = createInitialAnalyzeFlowState<AnalyzePayload, TestGroup>();
+        let state = createInitialAnalyzeFlowState<AnalyzePayload>();
         for (const event of events) {
           state = reduceAnalyzeFlow(state, event);
           if (state.view.kind === "ready") {
