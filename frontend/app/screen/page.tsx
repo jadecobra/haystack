@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { formatBuiltLabel } from "@/lib/formatBuilt";
-import { parseSicQuery, sicForTicker, sicIndustryName } from "@/lib/screenSic";
+import { parseSicQuery } from "@/lib/screenSic";
 import {
   indexLabel,
   parseScreenIndex,
@@ -113,15 +113,12 @@ function ScreenPageInner() {
   }, [neededSlug, cachedEntry, loadError, activeIndex]);
 
   const data = cachedEntry ? sliceSnapshotByIndex(cachedEntry.snap, activeIndex) : null;
-  const sicName =
-    sicFilter == null
-      ? null
-      : (data?.sicNames?.[String(sicFilter)] ?? sicIndustryName(sicFilter));
+  const sicName = sicFilter == null ? null : (data?.sicNames?.[String(sicFilter)] ?? null);
   const pricedRows = data ? data.rows.filter((row) => row.price != null) : [];
   const shownRows = pricedRows
     .filter((row) => !debtNone || row.debt_state === "zero")
     .filter((row) => !sectorFilter || row.sector === sectorFilter)
-    .filter((row) => sicFilter == null || (row.sic ?? sicForTicker(row.ticker)) === sicFilter);
+    .filter((row) => sicFilter == null || row.sic === sicFilter);
   const filtered = debtNone || Boolean(sectorFilter) || sicFilter != null;
   const unknownExcluded = data
     ? pricedRows.length > 0
