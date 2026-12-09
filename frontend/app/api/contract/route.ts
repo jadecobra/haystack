@@ -1,12 +1,5 @@
 import { NextResponse } from "next/server";
-
-function backendOrigin(): string {
-  return (
-    process.env.BACKEND_ORIGIN ||
-    process.env.HAYSTACK_BACKEND_ORIGIN ||
-    "http://127.0.0.1:8000"
-  );
-}
+import { backendOrigin } from "@/lib/backendOrigin";
 
 export async function GET() {
   const url = `${backendOrigin()}/contract`;

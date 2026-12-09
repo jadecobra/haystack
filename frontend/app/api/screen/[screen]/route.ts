@@ -1,17 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { backendOrigin } from "@/lib/backendOrigin";
 
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const VALID_SCREENS = new Set(["sp500-oe-yield", "sp1500-oe-yield"]);
-
-function backendOrigin(): string {
-  return (
-    process.env.BACKEND_ORIGIN ||
-    process.env.HAYSTACK_BACKEND_ORIGIN ||
-    "http://127.0.0.1:8000"
-  );
-}
 
 function isAbortError(err: unknown): boolean {
   return (
