@@ -15,6 +15,9 @@ from app import backtest, sp1500_map
 
 _NY_TZ = ZoneInfo("America/New_York")
 _RESULTS_PATH = Path(__file__).resolve().parents[1] / "data" / "backtest-oe-yield.json"
+_FRONTEND_RESULTS_PATH = (
+    Path(__file__).resolve().parents[2] / "frontend" / "public" / "backtest" / "backtest-oe-yield.json"
+)
 
 
 def _make_annual_fact(fy: int, val: float, filed: str) -> dict[str, Any]:
@@ -499,3 +502,11 @@ def test_coverage_caveats_record_excluded_years() -> None:
     joined = "\n".join(caveats)
     assert "2011 (1/11 groups)" in joined
     assert "2011 (1/25 groups)" in joined
+
+
+def test_backtest_snapshot_matches_frontend_copy() -> None:
+    """Fail CI when the frontend backtest snapshot differs from the backend copy."""
+    msg = "run: cp backend/data/backtest-oe-yield.json frontend/public/backtest/"
+    assert _RESULTS_PATH.is_file(), f"missing backend snapshot: {_RESULTS_PATH}"
+    assert _FRONTEND_RESULTS_PATH.is_file(), msg
+    assert _RESULTS_PATH.read_bytes() == _FRONTEND_RESULTS_PATH.read_bytes(), msg
