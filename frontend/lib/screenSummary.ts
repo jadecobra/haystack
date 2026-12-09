@@ -3,7 +3,7 @@ import type { SectorRow } from "./sectorTable";
 export type ScreenSummaryInput = {
   indexLabel: string;
   priceAsOf: string | null;
-  rows: SectorRow[];
+  rows: Array<Pick<SectorRow, "ticker" | "oe_yield">>;
   excludedCount: number;
 };
 

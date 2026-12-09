@@ -65,10 +65,10 @@ describe("frontend eslint boundaries (#168)", () => {
 
   it("allows calls within cap and rejects calls exceeding cap in allowlisted files", async () => {
     const messages = await lintSnippet(
-      "app/sector-table.tsx",
+      "app/components/google-analytics.tsx",
       [
         'import { useEffect } from "react";',
-        "export function SectorTable() {",
+        "export function GoogleAnalytics() {",
         "  useEffect(() => {}, []);",
         "  useEffect(() => {}, []);",
         "  return null;",

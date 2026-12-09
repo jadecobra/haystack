@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import { indexLabel, parseSectorScope } from "@/lib/sectorTable";
+import { Suspense } from "react";
+import { indexLabel, parseSectorScope, sectorTopData, type SectorScope } from "@/lib/sectorTable";
 import { PageShell, TextLink } from "../components";
 import { SectorTopTable } from "../sector-table";
+import { loadScreenSnapshot } from "../utils/screen-snapshot";
 
 type SearchParams = { index?: string | string[] };
 
@@ -10,6 +12,13 @@ export const metadata: Metadata = {
   description:
     "Top conservative owner-earnings yield name in each of the 11 GICS sectors from the daily screen snapshot.",
 };
+
+async function TopBySectorTable({ initialScope }: { initialScope: SectorScope }) {
+  const loaded = await loadScreenSnapshot();
+  return (
+    <SectorTopTable data={loaded ? sectorTopData(loaded.snap) : null} initialScope={initialScope} />
+  );
+}
 
 export default async function SectorsPage({
   searchParams,
@@ -35,7 +44,11 @@ export default async function SectorsPage({
         One top name per GICS sector, ranked by conservative owner-earnings yield from the daily
         screen snapshot.
       </p>
-      <SectorTopTable initialScope={initialScope} />
+      <Suspense
+        fallback={<p className="text-zinc-400" data-testid="sector-top-loading">Working…</p>}
+      >
+        <TopBySectorTable initialScope={initialScope} />
+      </Suspense>
     </PageShell>
   );
 }

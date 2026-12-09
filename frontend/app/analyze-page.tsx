@@ -32,10 +32,13 @@ import {
   PRICE_CELL_INDEX,
   SECTOR_TABLE_HEADERS,
   debtCell,
+  parseSectorSnapshot,
   priceCell,
   sectorCells,
+  sectorTableData,
   sortPeerRows,
   type PeerSortKey,
+  type SectorSnapshot,
 } from '../lib/sectorTable';
 import { SectorTable } from './sector-table';
 import { normalizeTickerSegment } from './utils/ticker';
@@ -371,6 +374,20 @@ function syncSharePath(symbol: string) {
   window.history.replaceState(window.history.state, '', path);
 }
 
+async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
+  for (const slug of ['sp1500-oe-yield', 'sp500-oe-yield']) {
+    try {
+      const response = await fetch(`/api/screen/${slug}`, { cache: 'no-store' });
+      if (!response.ok) continue;
+      const parsed = parseSectorSnapshot(await response.json());
+      if (parsed && parsed.rows.length > 0) return parsed;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 type AnalyzePageProps = {
   initialTicker?: string;
 };
@@ -392,6 +409,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
   // Render-safe mirror of groupsCacheRef (react-hooks/refs: no ref reads in render).
   const [cachedGroups, setCachedGroups] = useState<MetricGroup[]>([]);
   const [peerSort, setPeerSort] = useState<PeerSortKey>('oe_yield');
+  const [sectorSnap, setSectorSnap] = useState<SectorSnapshot | null>(null);
   const yearsCacheRef = useRef<string[]>([]);
   const contractPromiseRef = useRef<Promise<MetricGroup[]> | null>(null);
   const analyzeAbortRef = useRef<AbortController | null>(null);
@@ -545,6 +563,11 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
             }
             yearsCacheRef.current = result.years;
             syncSharePath(displayTicker);
+            if (result.classification?.scheme === 'gics') {
+              void fetchSectorSnapshot().then((snap) => {
+                if (snap) startTransition(() => setSectorSnap(snap));
+              });
+            }
           }
           return;
         } catch (err) {
@@ -948,13 +971,15 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
               ) : null}
             </section>
           ) : null}
-          {ready && ready.classification?.scheme === 'gics' ? (
+          {ready && ready.classification?.scheme === 'gics' && sectorSnap ? (
             <SectorTable
               key={ready.ticker}
-              kind="ticker"
-              ticker={ready.ticker}
-              subIndustry={ready.classification.industry ?? null}
-              sector={ready.classification.sector ?? null}
+              data={sectorTableData(sectorSnap, {
+                kind: 'ticker',
+                ticker: ready.ticker,
+                subIndustry: ready.classification.industry ?? null,
+                sector: ready.classification.sector ?? null,
+              })}
             />
           ) : null}
         </Card>

@@ -4,16 +4,9 @@ import {
   fetchAnalyzeWithRetry,
   resolveRequestId,
 } from "@/lib/analyzeProxy";
+import { backendOrigin } from "@/lib/backendOrigin";
 
 export const maxDuration = 60;
-
-function backendOrigin(): string {
-  return (
-    process.env.BACKEND_ORIGIN ||
-    process.env.HAYSTACK_BACKEND_ORIGIN ||
-    "http://127.0.0.1:8000"
-  );
-}
 
 export async function GET(
   request: NextRequest,
