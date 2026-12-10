@@ -1,0 +1,86 @@
+# Weekly: upgrade every dependency to latest (root uv lock, frontend pnpm, click-through npm)
+# and open one PR (#282). Dependabot skips majors and ungrouped bumps; this does not.
+# The PR is opened with the screen GitHub App token because GITHUB_TOKEN PRs do not fire CI,
+# and the required checks (backend, frontend) must run for auto-merge to work.
+# Auto-merge is enabled, so it lands only when those checks pass. A red PR stays open for a human.
+# typescript is held at 6.x: typescript-eslint does not support TS 7 yet
+# (typescript-eslint/typescript-eslint#10940). Drop the exclusion once it does.
+name: Weekly dependency upgrade
+
+on:
+  schedule:
+    - cron: "43 11 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report the diff; never push or open a PR"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-upgrade
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.SCREEN_APP_ID }}
+          private-key: ${{ secrets.SCREEN_APP_KEY }}
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - name: Upgrade
+        run: |
+          set -euo pipefail
+          uv lock --upgrade
+          (cd frontend && pnpm update --latest '!typescript')
+          cd scripts/click-through
+          mapfile -t pkgs < <(node -p "Object.keys({...require('./package.json').dependencies, ...require('./package.json').devDependencies}).map(n => n + '@latest').join('\n')")
+          npm install "${pkgs[@]}"
+      - name: Summary
+        id: diff
+        run: |
+          set -euo pipefail
+          git diff --stat | tee /tmp/upgrade-diff.txt
+          if git diff --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          { echo "### Weekly dependency upgrade (dry_run: $DRY_RUN)"; echo '```'; cat /tmp/upgrade-diff.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open PR and enable auto-merge
+        if: steps.diff.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          branch="bot/weekly-upgrade"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add -A uv.lock frontend/package.json frontend/pnpm-lock.yaml scripts/click-through/package.json scripts/click-through/package-lock.json
+          git commit -m "chore(deps): weekly upgrade of all dependencies to latest"
+          git push --force origin "HEAD:refs/heads/$branch"
+          body=$(printf 'Weekly upgrade of every dependency to latest (#282). Auto-merge is on: it lands only when backend and frontend pass. A red PR means an upgrade broke something; fix or hold it.\n\n```\n%s\n```\n' "$(cat /tmp/upgrade-diff.txt)")
+          existing=$(gh pr list --head "$branch" --base main --state open --json number -q '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "chore(deps): weekly upgrade ($(date -u +%Y-%m-%d))" --body "$body"
+            pr="$existing"
+          else
+            pr=$(gh pr create --base main --head "$branch" --title "chore(deps): weekly upgrade ($(date -u +%Y-%m-%d))" --body "$body")
+          fi
+          gh pr merge --auto --squash "$pr"
