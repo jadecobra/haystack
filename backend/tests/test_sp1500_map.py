@@ -14,6 +14,7 @@ from app.sp1500_map import (
     VALID_UNIVERSES,
     Constituent,
     ConstituentRow,
+    IndexId,
     IndexSpec,
     _content,
     build_map,
@@ -126,7 +127,7 @@ class TestFetchIndexRows(unittest.TestCase):
 
 class TestBuildAndDiffMap(unittest.TestCase):
     def test_overlap_precedence_and_order(self):
-        rows_by_index = {
+        rows_by_index: dict[IndexId, list[ConstituentRow]] = {
             "sp500": [ConstituentRow("AAPL", "Apple", "Information Technology", "Tech")],
             "sp400": [
                 ConstituentRow("AAPL", "Apple Dup", "Information Technology", "Tech"),
@@ -152,7 +153,7 @@ class TestBuildAndDiffMap(unittest.TestCase):
         )
 
     def test_content_ignores_date_and_diff_reports_grouped_changes(self):
-        old_rows = {
+        old_rows: dict[IndexId, list[ConstituentRow]] = {
             "sp500": [ConstituentRow("AAPL", "Apple", "Information Technology", "Tech")],
             "sp400": [ConstituentRow("FIX", "Comfort", "Industrials", "Building Products")],
             "sp600": [ConstituentRow("OLD", "Old Co", "Energy", "Oil")],
@@ -162,7 +163,7 @@ class TestBuildAndDiffMap(unittest.TestCase):
         self.assertEqual(_content(old), _content(same))
         self.assertEqual(diff_summary(old, same), [])
 
-        new_rows = {
+        new_rows: dict[IndexId, list[ConstituentRow]] = {
             "sp500": [
                 ConstituentRow("AAPL", "Apple", "Energy", "Oil & Gas"),
                 ConstituentRow("FIX", "Comfort", "Industrials", "Building Products"),
@@ -184,7 +185,7 @@ class TestLoadAndWriteMap(unittest.TestCase):
         clear_cache()
 
     def test_write_load_and_index_tickers(self):
-        rows_by_index = {
+        rows_by_index: dict[IndexId, list[ConstituentRow]] = {
             "sp500": parse_constituents(SP500_PAGE),
             "sp400": parse_constituents(SP400_PAGE),
             "sp600": parse_constituents(SP600_PAGE),

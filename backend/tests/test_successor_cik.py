@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app import edgar
 from app.main import app
+from tests.narrow import number
 
 FIXTURE = json.loads(
     (Path(__file__).resolve().parent / "fixtures" / "xom_successor_companyfacts.json").read_text()
@@ -63,7 +64,7 @@ class TestXomGolden(unittest.TestCase):
         self.assertEqual(st[2024]["revenue"], 349_585_000_000)
         self.assertEqual(st[2025]["net_income"], 28_844_000_000)
         self.assertEqual(st[2024]["net_income"], 33_680_000_000)
-        self.assertAlmostEqual(st[2025]["shares"] / 1e9, 4.305, places=2)
+        self.assertAlmostEqual(number(st[2025]["shares"]) / 1e9, 4.305, places=2)
 
     def test_analyze_endpoint_not_400(self):
         with mock.patch.dict(os.environ, {"HAYSTACK_PREFER_FIXTURE": ""}), mock.patch(

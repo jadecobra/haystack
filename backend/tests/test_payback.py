@@ -13,6 +13,7 @@ from app.payback import (
     payback_years,
     treasury_payback_years,
 )
+from tests.narrow import number
 
 
 def _oe_rows(by_year: dict[str, float | None]) -> list[dict]:
@@ -57,7 +58,7 @@ class TestAverageOe(unittest.TestCase):
 
 class TestTreasuryPayback(unittest.TestCase):
     def test_positive_rate(self):
-        self.assertAlmostEqual(treasury_payback_years(0.0484), round(1 / 0.0484, 1))
+        self.assertAlmostEqual(number(treasury_payback_years(0.0484)), round(1 / 0.0484, 1))
 
     def test_non_positive(self):
         self.assertIsNone(treasury_payback_years(0.0))

@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from fastapi.testclient import TestClient
@@ -97,7 +98,9 @@ class TestFetchSic(unittest.TestCase):
         from app import classification
 
         self._patch_cache = mock.patch.object(classification, "_CACHE_DIR", self.cache)
-        self._patch_mem = mock.patch.object(classification, "_sic_mem", {})
+        self._patch_mem = mock.patch.object(
+            classification, "_sic_mem", dict[str, tuple[float, dict[str, Any] | None]]()
+        )
         self._patch_cache.start()
         self._patch_mem.start()
         self.addCleanup(self._patch_cache.stop)
@@ -108,6 +111,7 @@ class TestFetchSic(unittest.TestCase):
         with mock.patch("app.edgar._http_get_json", return_value=body) as get:
             first = fetch_sic("37996")
             second = fetch_sic("37996")
+        assert first is not None
         self.assertEqual(first["sic"], 3711)
         self.assertEqual(first["sic_description"], body["sicDescription"])
         self.assertEqual(second, first)
@@ -126,6 +130,7 @@ class TestFetchSic(unittest.TestCase):
             path = classification._sic_cache_path("320193")
             os.utime(path, (0, 0))
             got = fetch_sic("320193")
+        assert got is not None
         self.assertEqual(got["sic"], 7372)
 
 
@@ -284,6 +289,7 @@ class TestAnalyzeClassificationContract(unittest.TestCase):
         from app.main import AnalysisResponse
 
         model = AnalysisResponse.model_validate(payload)
+        assert model.classification is not None
         self.assertEqual(model.classification.scheme, "sic")
         self.assertEqual(model.classification.sic, 3711)
 
@@ -336,6 +342,8 @@ class TestAnalyzeClassificationContract(unittest.TestCase):
                 },
             }
             model = AnalysisResponse.model_validate(payload)
+            assert model.classification is not None
+            assert model.peers is not None
             self.assertEqual(model.classification.scheme, "icb")
             self.assertEqual(model.peers.basis, basis)
 

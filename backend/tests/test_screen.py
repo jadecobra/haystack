@@ -7,6 +7,7 @@ import threading
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -26,6 +27,7 @@ from app.screen import (
     with_gics,
     write_snapshot,
 )
+from tests.narrow import number
 
 
 def _stmt(*, oe: float, shares: float) -> dict:
@@ -79,7 +81,7 @@ class ScreenRankingTests(unittest.TestCase):
         expected = compute_year(stmt, None, previous_close=close)[
             "Owner Earnings / Last Close Price"
         ]
-        self.assertAlmostEqual(expected, (200.0 / 10.0) / 50.0)
+        self.assertAlmostEqual(number(expected), (200.0 / 10.0) / 50.0)
 
         def facts(ticker: str):
             table = {
@@ -580,7 +582,7 @@ class Sp1500ScreenTests(unittest.TestCase):
         self.assertIn("UAA", sp1500)
 
     def test_with_gics_stamps_index_sic_with_dot_hyphen_normalization_and_excluded(self):
-        payload = {
+        payload: dict[str, Any] = {
             "rows": [
                 {"ticker": "BRK.B", "oe_yield": 0.05},
                 {"ticker": "COLM", "oe_yield": 0.08},
@@ -597,7 +599,7 @@ class Sp1500ScreenTests(unittest.TestCase):
         self.assertEqual(payload["excluded"][0]["index"], "sp600")
 
     def test_slice_payload_filters_reranks_and_recomputes_metadata(self):
-        raw = {
+        raw: dict[str, Any] = {
             "universe": "sp1500",
             "built_at": "2026-11-23T22:00:00+00:00",
             "stale": False,

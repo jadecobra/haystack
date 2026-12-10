@@ -20,6 +20,7 @@ from app.edgar import (
 )
 from app.metrics import compute_year
 from app.tags import TAG_PREFS
+from tests.narrow import number
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SNIPPET = FIXTURES / "aapl_companyfacts_snippet.json"
@@ -61,7 +62,7 @@ class TestTagMappingSnippet(unittest.TestCase):
         self.assertEqual(s24["cash"], 29943000000)
         self.assertEqual(s24["dividends"], 15234000000)
         self.assertEqual(s24["owner_earnings"], 118254000000 - 9447000000)
-        self.assertAlmostEqual(s24["shares"], 15340883000)
+        self.assertAlmostEqual(number(s24["shares"]), 15340883000)
         self.assertNotEqual(s24["revenue"], 85777000000)
 
     def test_missing_tag_is_null(self):
@@ -763,7 +764,7 @@ class TestSplitAdjustedSharesFixtures(unittest.TestCase):
         seen = [year for year in range(2013, 2027) if statements.get(year, {}).get("shares")]
         self.assertGreaterEqual(len(seen), 10)
         for year in seen:
-            shares = statements[year]["shares"]
+            shares = number(statements[year]["shares"], year)
             self.assertGreaterEqual(shares, 0.90e9, msg=year)
             self.assertLessEqual(shares, 1.10e9, msg=year)
 
@@ -773,7 +774,7 @@ class TestSplitAdjustedSharesFixtures(unittest.TestCase):
         seen = [year for year in range(2010, 2027) if statements.get(year, {}).get("shares")]
         self.assertGreaterEqual(len(seen), 10)
         for year in seen:
-            shares = statements[year]["shares"]
+            shares = number(statements[year]["shares"], year)
             self.assertGreaterEqual(shares, 21e9, msg=year)
             self.assertLessEqual(shares, 27e9, msg=year)
 
@@ -1088,11 +1089,10 @@ class TestCprtRevenueGolden(unittest.TestCase):
         _years, statements = map_companyfacts_to_statements(payload)
         r2019 = statements[2019]["revenue"]
         r2020 = statements[2020]["revenue"]
-        self.assertAlmostEqual(r2019, 2.04e9, delta=0.02 * 2.04e9)
-        self.assertAlmostEqual(r2020, 2.21e9, delta=0.02 * 2.21e9)
+        self.assertAlmostEqual(number(r2019), 2.04e9, delta=0.02 * 2.04e9)
+        self.assertAlmostEqual(number(r2020), 2.21e9, delta=0.02 * 2.21e9)
         for year in range(2017, 2027):
-            revenue = statements[year]["revenue"]
-            self.assertIsNotNone(revenue, msg=year)
+            revenue = number(statements[year]["revenue"], year)
             self.assertGreaterEqual(revenue, 1.0e9, msg=year)
 
 
@@ -1348,7 +1348,7 @@ class TestDpsDividends(unittest.TestCase):
         self.assertEqual(statements[2025]["dividends_per_share"], 4.48)
         self.assertEqual(statements[2025]["shares"], _ARES_SHARES_2025)
         metrics = compute_year(statements[2025], None)
-        self.assertAlmostEqual(metrics["Dividends per Share"], 4.48, places=6)
+        self.assertAlmostEqual(number(metrics["Dividends per Share"]), 4.48, places=6)
         self.assertIsNone(metrics["Dividends / Net Income"])
         self.assertIsNone(metrics["Dividends / Equity"])
 
@@ -1531,7 +1531,7 @@ class TestJnjDividendsGolden(unittest.TestCase):
             self.assertEqual(statements[year]["dividends"], dividends, msg=year)
             dps = compute_year(statements[year], None)["Dividends per Share"]
             self.assertIsNotNone(dps, msg=year)
-            self.assertAlmostEqual(dps, dps_10k, delta=0.025 * dps_10k, msg=year)
+            self.assertAlmostEqual(number(dps), dps_10k, delta=0.025 * dps_10k, msg=year)
 
     def test_ordinary_dividends_tag_is_last_resort(self):
         def annual(val: float) -> dict:
@@ -1576,7 +1576,7 @@ class TestDividendUpperBound(unittest.TestCase):
     def test_at_ratio_keeps_aggregate(self):
         st = self._statements(1.5e9)
         self.assertEqual(st[2025]["dividends"], 1.5e9)
-        self.assertAlmostEqual(compute_year(st[2025], None)["Dividends / Net Income"], 1.5)
+        self.assertAlmostEqual(number(compute_year(st[2025], None)["Dividends / Net Income"]), 1.5)
 
     def test_quarterly_rate_tag_does_not_blank(self):
         # DPS tag holds one quarter's rate: cash is ~4x DPS x shares.
@@ -1636,7 +1636,7 @@ class TestShareUnitScale(unittest.TestCase):
         # Derived DPS is dividends / diluted shares, ~0.5% under.
         for year, dps_10k in ((2023, 6.23), (2024, 6.78), (2025, 7.17)):
             dps = compute_year(statements[year], None)["Dividends per Share"]
-            self.assertAlmostEqual(dps, dps_10k, delta=0.01 * dps_10k, msg=year)
+            self.assertAlmostEqual(number(dps), dps_10k, delta=0.01 * dps_10k, msg=year)
 
     def test_cop_thousands_and_overscaled_years(self):
         payload = json.loads(COP_SHARES.read_text(encoding="utf-8"))

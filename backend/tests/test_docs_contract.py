@@ -130,7 +130,7 @@ class TestDocsContract(unittest.TestCase):
                 scheduled.append(name)
         main_red_text = (WORKFLOWS_DIR / "main-red-issue.yml").read_text(encoding="utf-8")
         match = re.search(r"^\s*workflows:\s*\[([^\]]+)\]", main_red_text, re.MULTILINE)
-        self.assertIsNotNone(match)
+        assert match is not None
         watched = _ts_string_literals(match.group(1))
         missing = [name for name in watched if name not in actual_names]
         self.assertEqual(missing, [])
