@@ -277,6 +277,7 @@ async function scenario(name, expect) {
       origin: 'http://127.0.0.1:9',
       outDir,
       widths: [390],
+      settleMs: 0,
       metricsTimeoutMs: name.startsWith('timeout') ? 1500 : 8000,
       playwright: loadPlaywright(),
       headers: {},
