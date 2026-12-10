@@ -398,6 +398,61 @@ async function imageProblem(page) {
   });
 }
 
+/**
+ * Waiting-state table checks. `waiting` needs the status line and the footer nav, which renders
+ * after the table, so a streamed /screen fallback is fully parsed before cells are counted.
+ */
+async function readWaitingTable(page, statusSelector) {
+  return page.evaluate((selector) => {
+    const placeholders = Array.from(document.querySelectorAll('table td:not(:first-child)')).filter(
+      (cell) => (cell.textContent || '').trim() === '—',
+    );
+    return {
+      waiting: Boolean(document.querySelector(selector) && document.querySelector('nav[data-testid="site-nav"]')),
+      ariaBusy: Boolean(document.querySelector('table[aria-busy="true"]')),
+      placeholderCells: placeholders.length,
+      pulseCells: placeholders.filter((cell) => cell.querySelector('.lm-skeleton-bar')).length,
+    };
+  }, statusSelector);
+}
+
+function waitingTableProblem(state) {
+  if (!state.ariaBusy) return 'waiting table is missing aria-busy="true"';
+  if (state.pulseCells === 0 || state.pulseCells < state.placeholderCells) {
+    return 'waiting cells are missing the skeleton pulse';
+  }
+  return null;
+}
+
+/**
+ * /screen streams its Suspense fallback before the snapshot rows. Throttle the download so the
+ * waiting table stays in the DOM long enough to check, then restore full speed.
+ */
+async function gotoScreenWaiting(page, url) {
+  const cdp = await page.context().newCDPSession(page);
+  const network = (downloadThroughput) =>
+    cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput, uploadThroughput: -1 });
+  try {
+    await network(16 * 1024);
+    const response = await page.goto(url, { waitUntil: 'commit', timeout: 30000 });
+    if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
+    const deadline = Date.now() + 30000;
+    while (Date.now() <= deadline) {
+      const state = await readWaitingTable(page, '[data-testid="screen-wait-status"]');
+      if (state.waiting) {
+        const problem = waitingTableProblem(state);
+        if (problem) throw new Error(problem);
+        return;
+      }
+      await page.waitForTimeout(100);
+    }
+    throw new Error('screen waiting state did not render');
+  } finally {
+    await network(-1).catch(() => {});
+    await cdp.detach().catch(() => {});
+  }
+}
+
 async function assertHealthy(page, bag, width, opts = {}) {
   const detection = await detectNextIssues(page, opts.settleMs);
   if (detection.hasIssues) {
@@ -624,8 +679,7 @@ async function runClickThrough(options) {
       }, { edgar: true, allowedApiStatuses: [400, 404], allowAlert: true });
 
       await record(width, 'screen', async (bag) => {
-        const response = await page.goto(`${origin}/screen`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
+        await gotoScreenWaiting(page, `${origin}/screen`);
         const started = Date.now();
         let rows = 0;
         while (Date.now() - started <= 30000) {
@@ -1018,6 +1072,7 @@ if (require.main === module) (async () => {
       });
       await submitTicker(page, ticker);
       await page.waitForSelector('[data-testid="analyze-wait-status"]', { timeout: 5000 });
+      const waitTable = await readWaitingTable(page, '[data-testid="analyze-wait-status"]');
       const waitHtml = await page.content();
       fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);
       await page.screenshot({ path: path.join(outDir, 'wait.png'), fullPage: true, caret: 'initial' });
@@ -1033,6 +1088,8 @@ if (require.main === module) (async () => {
           `group_headers=${groupCount}`,
           `has_skeleton=${hasSkeleton}`,
           `forbidden_copy=${forbiddenWait}`,
+          `aria_busy=${waitTable.ariaBusy}`,
+          `pulse_cells=${waitTable.pulseCells}`,
         ].join('\n') + '\n'
       );
       if (forbiddenWait) {
@@ -1041,6 +1098,11 @@ if (require.main === module) (async () => {
       }
       if (waitStatus.trim() !== 'Working…') {
         console.error('WAIT_UX_FAIL: unexpected status line');
+        process.exit(1);
+      }
+      const waitTableError = waitingTableProblem(waitTable);
+      if (waitTableError) {
+        console.error(`WAIT_UX_FAIL: ${waitTableError}`);
         process.exit(1);
       }
       detection = await detectNextIssues(page, 0);
