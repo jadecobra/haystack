@@ -56,7 +56,7 @@ Run before driving, and whenever anything looks off:
 .cursor/skills/verify-haystack/helpers/doctor
 ```
 
-Pass means: frontend port is not 3000, listen PID is one we started (or its descendant), GET `$FRONTEND_ORIGIN/` is HTTP 200, HTML contains `LongMuch`. If `BACKEND_OK=1`, backend port is not 8000, listen PID is ours, GET `$BACKEND_ORIGIN/health` is HTTP 200 with JSON `status=healthy` (live body also has a `message` field). Also runs `browser.cjs check-issues` on `/` and, when the backend is up, one ticker page (`/${DOCTOR_TICKER:-AAPL}`). A visible Next.js `1 Issue` / `N Issues` badge or a console `error` / `pageerror` (except "Failed to load resource") is **DOCTOR FAIL**. Missing Playwright is hard-flagged (`next_issues_status=skipped-no-playwright`); a prove that ignores that gate is invalid. Fail means do not drive.
+Pass means: frontend port is not 3000, listen PID is one we started (or its descendant), GET `$FRONTEND_ORIGIN/` is HTTP 200, HTML contains `LongMuch`. If `BACKEND_OK=1`, backend port is not 8000, listen PID is ours, GET `$BACKEND_ORIGIN/health` is HTTP 200 with JSON `status=healthy` (live body also has a `message` field). Also runs `browser.cjs check-issues` on `/` and, when the backend is up, one ticker page (`/${DOCTOR_TICKER:-AAPL}`). A visible Next.js `1 Issue` / `N Issues` badge or a console `error` / `pageerror` (except "Failed to load resource") is **DOCTOR FAIL**. Missing Playwright/Chromium (`check-issues` exit 2, `next_issues_status=skipped-no-playwright`) is also **DOCTOR FAIL** unless `SKIP_NEXT_ISSUES_CHECK=1` skips the gate; a prove that ignores that gate is invalid. Fail means do not drive.
 
 ## Drive
 
