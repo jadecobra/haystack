@@ -119,8 +119,7 @@ else
   if [[ "$ISSUE_RC" -eq 0 ]]; then
     NEXT_ISSUES_STATUS="pass"
   elif [[ "$ISSUE_RC" -eq 2 ]]; then
-    NEXT_ISSUES_STATUS="skipped-no-playwright"
-    echo "  next_issues=HARD-FLAG skipped (Playwright/Chromium missing). A prove that ignores this gate is invalid."
+    fail "next_issues_status=skipped-no-playwright (Playwright/Chromium missing, so the Next issues gate did not run). Install Playwright in scripts/click-through or set SKIP_NEXT_ISSUES_CHECK=1."
   else
     fail "Next.js issues badge or console error (or check failed, rc=$ISSUE_RC). A prove that ignores a visible Next issues badge is invalid."
   fi
