@@ -764,7 +764,7 @@ class TestSplitAdjustedSharesFixtures(unittest.TestCase):
         seen = [year for year in range(2013, 2027) if statements.get(year, {}).get("shares")]
         self.assertGreaterEqual(len(seen), 10)
         for year in seen:
-            shares = number(statements[year]["shares"])
+            shares = number(statements[year]["shares"], year)
             self.assertGreaterEqual(shares, 0.90e9, msg=year)
             self.assertLessEqual(shares, 1.10e9, msg=year)
 
@@ -774,7 +774,7 @@ class TestSplitAdjustedSharesFixtures(unittest.TestCase):
         seen = [year for year in range(2010, 2027) if statements.get(year, {}).get("shares")]
         self.assertGreaterEqual(len(seen), 10)
         for year in seen:
-            shares = number(statements[year]["shares"])
+            shares = number(statements[year]["shares"], year)
             self.assertGreaterEqual(shares, 21e9, msg=year)
             self.assertLessEqual(shares, 27e9, msg=year)
 
@@ -1092,7 +1092,7 @@ class TestCprtRevenueGolden(unittest.TestCase):
         self.assertAlmostEqual(number(r2019), 2.04e9, delta=0.02 * 2.04e9)
         self.assertAlmostEqual(number(r2020), 2.21e9, delta=0.02 * 2.21e9)
         for year in range(2017, 2027):
-            revenue = number(statements[year]["revenue"])
+            revenue = number(statements[year]["revenue"], year)
             self.assertGreaterEqual(revenue, 1.0e9, msg=year)
 
 
