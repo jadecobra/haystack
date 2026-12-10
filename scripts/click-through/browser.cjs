@@ -545,7 +545,7 @@ async function runClickThrough(options) {
         try {
           await fn(bag);
           if (!pathOpts.skipOuterHealth) {
-            await assertHealthy(page, bag, width, pathOpts);
+            await assertHealthy(page, bag, width, { settleMs: options.settleMs, ...pathOpts });
           }
         } finally {
           detach();
@@ -709,7 +709,7 @@ async function runClickThrough(options) {
           await page.waitForTimeout(200);
         }
         if (groupCount < 11) throw new Error(`sectors table expected 11 groups, got ${groupCount}`);
-        await assertHealthy(page, bag, width, { edgar: false, allowStaleSnapshot: true });
+        await assertHealthy(page, bag, width, { settleMs: options.settleMs, edgar: false, allowStaleSnapshot: true });
         const firstGroupLink = page.locator('[data-testid="sector-top-group-link"]').first();
         const firstTickerLink = page.locator('[data-testid="sector-top-ticker-link"]').first();
         const groupHref = await firstGroupLink.getAttribute('href');
@@ -817,7 +817,7 @@ async function runClickThrough(options) {
             }
             await assertHealthy(page, linkBag, width, {
               allowStaleSnapshot: expected === '/screen',
-              settleMs: 250,
+              settleMs: options.settleMs ?? 250,
             });
           } finally {
             detachLink();

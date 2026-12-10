@@ -46,7 +46,7 @@ jobs:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@v7
         with:
-          node-version: "24.22.1"
+          node-version-file: frontend/package.json
       - name: Upgrade
         run: |
           set -euo pipefail
