@@ -240,6 +240,26 @@ function edgarTimeout(message) {
 const CLICK_WIDTHS = [390, 1440];
 const CLICK_METRICS_TIMEOUT_MS = 180000;
 
+/**
+ * SSR renders Analyze disabled. A fill that lands before hydration never reaches React state,
+ * so refill until the hydrated input enables the button, then click.
+ */
+async function submitTicker(page, ticker, timeoutMs = 15000) {
+  const input = page.locator('input[placeholder="enter stock ticker e.g. AAPL"]').first();
+  const analyze = page.locator('button:not([disabled])', { hasText: 'Analyze' }).first();
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    await input.fill(ticker);
+    try {
+      await analyze.waitFor({ timeout: 1000 });
+      break;
+    } catch {
+      if (Date.now() >= deadline) throw new Error('Analyze button stayed disabled after filling the ticker');
+    }
+  }
+  await analyze.click();
+}
+
 function clickShotName(width, id) {
   const safe = String(id).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'path';
   return `${width}-${safe}.png`;
@@ -512,8 +532,7 @@ async function runClickThrough(options) {
 
       await record(width, 'analyze', async (bag) => {
         await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await page.locator('input[placeholder="enter stock ticker e.g. AAPL"]').fill('AAPL');
-        await page.locator('button', { hasText: 'Analyze' }).click();
+        await submitTicker(page, 'AAPL');
         await waitForMetrics(page, metricsTimeoutMs, bag);
       }, { edgar: true });
 
@@ -990,8 +1009,7 @@ if (require.main === module) (async () => {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         await route.continue();
       });
-      await page.locator('input[placeholder="enter stock ticker e.g. AAPL"]').fill(ticker);
-      await page.locator('button', { hasText: 'Analyze' }).click();
+      await submitTicker(page, ticker);
       await page.waitForSelector('[data-testid="analyze-wait-status"]', { timeout: 5000 });
       const waitHtml = await page.content();
       fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);
