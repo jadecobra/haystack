@@ -33,7 +33,15 @@ function pageHtml(kind, fault) {
     fault === 'clipped'
       ? '<div style="overflow-x:hidden;width:100%"><div style="width:2000px;height:12px">wide</div></div>'
       : '';
-  const badge = fault === 'badge' ? '<div data-next-badge data-error="true">1 Issue</div>' : '';
+  const badge =
+    fault === 'badge'
+      ? '<div data-next-badge data-error="true">1 Issue</div>'
+      : fault === 'shadow-badge'
+        ? `<nextjs-portal></nextjs-portal><script>
+      document.querySelector('nextjs-portal').attachShadow({ mode: 'open' }).innerHTML =
+        '<div data-next-badge data-error="true"><button data-issues-open><span>1</span><span>Issue</span></button></div>';
+    </script>`
+        : '';
   const boom = fault === 'console' ? '<script>console.error("injected console error")</script>' : '';
   const brokenAsset = fault === 'broken-asset' ? '<script src="/_next/static/broken.js"></script>' : '';
   const homeAlert =
@@ -320,6 +328,7 @@ function proveFixtureSourceGate() {
     ['missing-element', { exit: 1, includes: 'ticker form is missing' }],
     ['console', { exit: 1, includes: 'console error' }],
     ['badge', { exit: 1, includes: 'issues badge' }],
+    ['shadow-badge', { exit: 1, includes: 'issues badge' }],
     ['valid-error', { exit: 1, includes: 'valid path shows an error message' }],
     ['clipped', { exit: 1, includes: 'clipped at mobile width' }],
     ['late-hydration', { exit: 0, excludes: 'result=fail' }],

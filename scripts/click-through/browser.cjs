@@ -139,47 +139,53 @@ async function launchChromium(pw) {
 
 /**
  * Detect Next.js Dev Tools "N Issues" badge / error indicator.
- * Prefer DOM attrs on [data-next-badge]; also scan visible text + open shadow roots.
+ * The badge lives in <nextjs-portal>'s open shadow root, so walk shadow roots for
+ * [data-next-badge] and join text nodes with spaces so "1" + "Issue" reads "1 Issue".
  */
 async function detectNextIssues(page, settleMs = 800) {
   // Give the badge a moment to hydrate after navigation / HMR.
   if (settleMs > 0) await page.waitForTimeout(settleMs);
   return page.evaluate(() => {
-    function collectShadowText(root, depth) {
-      if (!root || depth > 6) return '';
-      let text = '';
-      const walk = (node, d) => {
-        if (!node || d > 6) return;
+    function spacedText(root) {
+      const parts = [];
+      const walk = (node) => {
         if (node.nodeType === 3) {
-          text += node.textContent || '';
+          const text = (node.textContent || '').trim();
+          if (text) parts.push(text);
           return;
         }
-        if (node.nodeType !== 1) return;
-        if (node.shadowRoot) walk(node.shadowRoot, d + 1);
-        const children = node.childNodes || [];
-        for (let i = 0; i < children.length; i++) walk(children[i], d + 1);
+        if (/^(style|script)$/i.test(node.nodeName)) return;
+        if (node.shadowRoot) walk(node.shadowRoot);
+        for (const child of node.childNodes) walk(child);
       };
-      walk(root, depth);
-      return text;
+      walk(root);
+      return parts.join(' ');
     }
 
-    const badges = Array.from(document.querySelectorAll('[data-next-badge]'));
+    const badges = [];
+    const portalTexts = [];
+    const collect = (node) => {
+      if (node.nodeType === 1) {
+        if (node.hasAttribute('data-next-badge')) badges.push(node);
+        if (node.matches('[data-next-badge-root], nextjs-portal, [data-nextjs-toast]')) {
+          portalTexts.push(spacedText(node));
+        }
+      }
+      if (node.shadowRoot) collect(node.shadowRoot);
+      for (const child of node.children) collect(child);
+    };
+    collect(document.documentElement);
+
     const badgeInfos = badges.map((el) => ({
       error: el.getAttribute('data-error'),
       errorExpanded: el.getAttribute('data-error-expanded'),
       status: el.getAttribute('data-status'),
-      text: ((el.innerText || el.textContent || '') + '').trim(),
+      text: spacedText(el),
       aria: el.getAttribute('aria-label') || '',
     }));
 
-    const roots = Array.from(
-      document.querySelectorAll('[data-next-badge-root], nextjs-portal, [data-nextjs-toast]')
-    );
-    let shadowBlob = '';
-    for (const r of roots) shadowBlob += ' ' + collectShadowText(r, 0);
-
     const bodyText = (document.body && document.body.innerText) || '';
-    const blob = [bodyText, shadowBlob, ...badgeInfos.map((b) => `${b.text} ${b.aria}`)].join('\n');
+    const blob = [bodyText, ...portalTexts, ...badgeInfos.map((b) => `${b.text} ${b.aria}`)].join('\n');
     const issueRe = /\b(\d+)\s+Issues?\b/i;
     const m = blob.match(issueRe);
 
@@ -267,7 +273,7 @@ function clickShotName(width, id) {
 
 async function shoot(page, outDir, width, id) {
   const file = path.join(outDir, clickShotName(width, id));
-  await page.screenshot({ path: file, fullPage: true }).catch(() => {});
+  await page.screenshot({ path: file, fullPage: true, caret: 'initial' }).catch(() => {});
   return file;
 }
 
@@ -809,10 +815,10 @@ async function writeIssueArtifacts(outDir, label, detection, page, routePath) {
   fs.writeFileSync(path.join(outDir, names.txt), lines.join('\n'));
   fs.writeFileSync(path.join(outDir, names.json), JSON.stringify(detection, null, 2));
   try {
-    await page.screenshot({ path: path.join(outDir, names.png), fullPage: true });
+    await page.screenshot({ path: path.join(outDir, names.png), fullPage: true, caret: 'initial' });
     const badge = page.locator('[data-next-badge]').first();
     if (await badge.count()) {
-      await badge.screenshot({ path: path.join(outDir, names.badge) }).catch(() => {});
+      await badge.screenshot({ path: path.join(outDir, names.badge), caret: 'initial' }).catch(() => {});
     }
   } catch {
     /* screenshots are best-effort */
@@ -966,7 +972,8 @@ if (require.main === module) (async () => {
     }
 
     const shot = path.join(outDir, `${cmd === 'analyze' ? 'analyze' : 'snapshot'}.png`);
-    await page.screenshot({ path: shot, fullPage: true });
+    // Default caret: 'hide' sets inline caret-color on inputs; before hydration React reports a mismatch (1 Issue).
+    await page.screenshot({ path: shot, fullPage: true, caret: 'initial' });
     fs.writeFileSync(path.join(outDir, `${cmd === 'analyze' ? 'analyze' : 'snapshot'}.h1.txt`), String(h1 || '').trim() + '\n');
 
     // Always gate on Next issues for snapshot / analyze — ignoring the badge is invalid.
@@ -1013,7 +1020,7 @@ if (require.main === module) (async () => {
       await page.waitForSelector('[data-testid="analyze-wait-status"]', { timeout: 5000 });
       const waitHtml = await page.content();
       fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);
-      await page.screenshot({ path: path.join(outDir, 'wait.png'), fullPage: true });
+      await page.screenshot({ path: path.join(outDir, 'wait.png'), fullPage: true, caret: 'initial' });
       const waitStatus = (await page.locator('[data-testid="analyze-wait-status"]').textContent()) || '';
       const groupCount = await page.locator('th[scope="colgroup"]').count();
       const hasSkeleton = waitHtml.includes('Financial Metrics') && waitHtml.includes('—');
@@ -1036,6 +1043,14 @@ if (require.main === module) (async () => {
         console.error('WAIT_UX_FAIL: unexpected status line');
         process.exit(1);
       }
+      detection = await detectNextIssues(page, 0);
+      await writeIssueArtifacts(outDir, 'waiting', detection, page);
+      if (detection.hasIssues) {
+        console.error(
+          `NEXT_ISSUES_FAIL while waiting: visible Next issues badge (${detection.matchText || 'data-error=true'}; count=${detection.issueCount})`
+        );
+        process.exit(1);
+      }
       await page.waitForFunction(
         new Function(
           'allowFixture',
@@ -1046,7 +1061,7 @@ if (require.main === module) (async () => {
       );
       const html = await page.content();
       fs.writeFileSync(path.join(outDir, 'after-click.html'), html);
-      await page.screenshot({ path: path.join(outDir, 'after-click.png'), fullPage: true });
+      await page.screenshot({ path: path.join(outDir, 'after-click.png'), fullPage: true, caret: 'initial' });
       const hasTable = html.includes('Financial Metrics');
       const readyGroups = await page.locator('th[scope="colgroup"]').count();
       fs.writeFileSync(
