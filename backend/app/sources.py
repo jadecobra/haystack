@@ -18,6 +18,7 @@ from app.metrics import (
     NTAV_EQUITY_TAG,
     SCHEMA_VERSION,
     TREASURY_LABEL,
+    StatementRow,
     build_table,
     groups_payload,
 )
@@ -88,7 +89,7 @@ def restore_analyze_timings(token: contextvars.Token[dict[str, Any] | None]) -> 
 def _fetch_edgar_facts(
     ticker: str,
     facts_meta: dict[str, Any],
-) -> tuple[list[int], dict[int, dict[str, Any]], str, str | None, float]:
+) -> tuple[list[int], dict[int, StatementRow], str, str | None, float]:
     from app import edgar
 
     t_facts = time.perf_counter()

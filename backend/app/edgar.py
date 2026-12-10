@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 
+from app.metrics import StatementRow
 from app.tags import TAG_PREFS
 
 logger = logging.getLogger(__name__)
@@ -2386,7 +2387,7 @@ def map_companyfacts_to_statements(
     companyfacts: dict[str, Any],
     *,
     financial: bool = False,
-) -> tuple[list[int], dict[int, dict[str, float | str | date | None]]]:
+) -> tuple[list[int], dict[int, StatementRow]]:
     """Map companyfacts JSON → (years newest-first, statements[year][field])."""
     facts = companyfacts.get("facts") or {}
     us_gaap = facts.get("us-gaap") or {}
@@ -2444,22 +2445,19 @@ def map_companyfacts_to_statements(
     core = [y for y in all_years if y in revenue or y in net_income]
     years = core or all_years
 
-    field_series: dict[str, dict[int, float]] = {
-        "revenue": revenue,
-        "net_income": net_income,
-        "equity": equity,
-        "assets": assets,
-        "total_liabilities": liabilities,
-        "debt": debt,
-        "owner_earnings": owner_earnings,
-        "dividends": dividends,
-        "shares": shares,
-        "cash": cash,
-    }
-    statements: dict[int, dict[str, float | str | date | None]] = {}
+    statements: dict[int, StatementRow] = {}
     for y in years:
-        row: dict[str, float | str | date | None] = {
-            k: series.get(y) for k, series in field_series.items()
+        row: StatementRow = {
+            "revenue": revenue.get(y),
+            "net_income": net_income.get(y),
+            "equity": equity.get(y),
+            "assets": assets.get(y),
+            "total_liabilities": liabilities.get(y),
+            "debt": debt.get(y),
+            "owner_earnings": owner_earnings.get(y),
+            "dividends": dividends.get(y),
+            "shares": shares.get(y),
+            "cash": cash.get(y),
         }
         # Extra keys are not FIELDS members; the sources gap note is unchanged.
         row["debt_state"] = debt_states.get(y, "unknown")
@@ -2592,7 +2590,7 @@ def latest_filed(companyfacts: dict[str, Any]) -> date | None:
 
 
 def apply_market_splits(
-    statements: dict[int, dict[str, Any]],
+    statements: dict[int, StatementRow],
     splits: list[Any],
     *,
     basis: date | None = None,
@@ -2614,17 +2612,17 @@ def apply_market_splits(
                 factor *= split.ratio
         if factor == 1.0 or not math.isfinite(factor) or factor <= 0:
             continue
-        if row.get("shares") is not None:
-            row["shares"] = row["shares"] * factor
-        if row.get("dividends_per_share") is not None:
-            row["dividends_per_share"] = row["dividends_per_share"] / factor
+        if (row_shares := row.get("shares")) is not None:
+            row["shares"] = row_shares * factor
+        if (row_dps := row.get("dividends_per_share")) is not None:
+            row["dividends_per_share"] = row_dps / factor
 
 
 def statements_for_ticker(
     ticker: str,
     *,
     meta: dict[str, Any] | None = None,
-) -> tuple[list[int], dict[int, dict[str, float | str | date | None]], str, str | None]:
+) -> tuple[list[int], dict[int, StatementRow], str, str | None]:
     """Resolve ticker → companyfacts → statements.
 
     Returns (years, statements, cik, company_name).

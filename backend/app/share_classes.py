@@ -29,6 +29,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from app.metrics import StatementRow
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 MAP_PATH = DATA_DIR / "share_classes.json"
 COUNTS_PATH = DATA_DIR / "share_class_counts.json"
@@ -363,7 +365,7 @@ def propose(ciks: list[str], *, limit: int = 12) -> dict[str, Any]:
     return drafts
 
 
-def ni_years_without_shares(statements: dict[int, dict[str, Any]]) -> list[int]:
+def ni_years_without_shares(statements: dict[int, StatementRow]) -> list[int]:
     """Fiscal years that have net income and no share count."""
     return sorted(
         year
@@ -467,7 +469,7 @@ def shares_by_year(cik: str | int) -> dict[int, tuple[float | None, str, str]]:
     return out
 
 
-def apply(cik: str | int, statements: dict[int, dict[str, Any]]) -> None:
+def apply(cik: str | int, statements: dict[int, StatementRow]) -> None:
     """Fill ``shares`` for years companyfacts left blank; note blanks' reasons."""
     by_year = shares_by_year(cik)
     counts = load_counts().get(_key(cik)) or {}

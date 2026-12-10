@@ -12,6 +12,7 @@ is the maintenance term (capex is larger).
 from __future__ import annotations
 
 from app.edgar import _owner_earnings
+from app.metrics import StatementRow
 
 # AAPL FY USD from companyfacts (same tags as edgar). Newest fiscal year first.
 AAPL_OCF: dict[int, float] = {
@@ -38,7 +39,7 @@ AAPL_DA: dict[int, float] = {
 _AAPL_OWNER_EARNINGS = _owner_earnings(AAPL_OCF, AAPL_CAPEX, AAPL_DA)
 
 # Approximate AAPL 10-K scale (USD). Years newest-first in the API response.
-AAPL_STATEMENTS: dict[int, dict[str, float]] = {
+AAPL_STATEMENTS: dict[int, StatementRow] = {
     2025: {
         "revenue": 416_161_000_000,
         "net_income": 112_010_000_000,
@@ -111,6 +112,6 @@ AAPL_TREASURY: dict[int, float] = {
 }
 
 
-def statements_for(ticker: str) -> tuple[list[int], dict[int, dict[str, float]], dict[int, float]]:
+def statements_for(ticker: str) -> tuple[list[int], dict[int, StatementRow], dict[int, float]]:
     years = sorted(AAPL_STATEMENTS.keys(), reverse=True)
     return years, AAPL_STATEMENTS, AAPL_TREASURY

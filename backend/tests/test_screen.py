@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from app import cli, edgar, quote, screen
 from app.classification import OE_BASIS_FINANCIAL, is_financial_company
 from app.main import app
-from app.metrics import compute_year
+from app.metrics import StatementRow, compute_year
 from app.screen import (
     OE_NOTE_NO_NI,
     build_payload,
@@ -30,7 +30,7 @@ from app.screen import (
 from tests.narrow import number
 
 
-def _stmt(*, oe: float, shares: float) -> dict:
+def _stmt(*, oe: float, shares: float) -> StatementRow:
     return {
         "revenue": 100.0,
         "net_income": 10.0,
@@ -456,16 +456,17 @@ class ScreenCoverageTests(unittest.TestCase):
     """#52: every S&P map ticker gets a row or an explicit exclusion reason."""
 
     def test_bank_without_oe_is_a_row_with_blanks(self):
-        stmt = {
+        stmt: StatementRow = {
             "net_income": 57048e6, "equity": 362438e6, "shares": 2781.5e6,
             "revenue": 182447e6, "debt": 400e9, "owner_earnings": None,
         }
+        multi: StatementRow = {**stmt, "owner_earnings": 5e9, "shares": None}
 
         payload = build_payload(
             ["JPM", "MULTI", "NEW", "NOQ"],
             fetch_facts=lambda t: {
                 "JPM": ([2025], {2025: stmt}, "19617", "JPMorgan Chase & Co"),
-                "MULTI": ([2025], {2025: {**stmt, "owner_earnings": 5e9, "shares": None}}, "1", "Multi"),
+                "MULTI": ([2025], {2025: multi}, "1", "Multi"),
                 "NEW": ([], {}, "2", "New"),
                 "NOQ": ([2025], {2025: stmt}, "3", "NoQuote"),
             }[t],
