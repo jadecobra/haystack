@@ -52,9 +52,21 @@ function pageHtml(kind, fault) {
   const logoHrefClick =
     fault === 'broken-logo-noop' ? ' onclick="event.preventDefault()"' : '';
   const logo = `<a href="/"${logoHrefClick}><img alt="LongMuch" src="${logoSrc}" width="500" height="500"></a>`;
+  const lateHydration =
+    fault === 'late-hydration'
+      ? `<script>
+      setTimeout(() => {
+        const input = document.querySelector('input');
+        input.addEventListener('input', () => {
+          document.querySelector('button').disabled = !input.value.trim();
+        });
+      }, 1500);
+    </script>`
+      : '';
   const form = `
     <input placeholder="enter stock ticker e.g. AAPL">
-    <button>Analyze</button>
+    <button${fault === 'late-hydration' ? ' disabled' : ''}>Analyze</button>
+    ${lateHydration}
     <script>
       document.querySelector('button').addEventListener('click', async () => {
         const ticker = document.querySelector('input').value || 'AAPL';
@@ -310,6 +322,7 @@ function proveFixtureSourceGate() {
     ['badge', { exit: 1, includes: 'issues badge' }],
     ['valid-error', { exit: 1, includes: 'valid path shows an error message' }],
     ['clipped', { exit: 1, includes: 'clipped at mobile width' }],
+    ['late-hydration', { exit: 0, excludes: 'result=fail' }],
     ['timeout-once', { exit: 0, includes: 'passed after retry' }],
     ['timeout-twice', { exit: 1, includes: 'two EDGAR timeouts' }],
   ];
