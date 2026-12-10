@@ -38,7 +38,7 @@ What it does:
 0. Reuses `.current-run` when doctor would pass. Otherwise, if `.next/dev/lock` is held by a prior verify frontend, cleans that run first.
 1. Picks the first free frontend port in 3457-3464 and backend port in 8015-8022 (`lsof` listen check). Refuses 3000 and 8000.
 2. Snapshots listeners on 3000 and 8000 for isolation proof. Does not touch those processes.
-3. Restores the frontend toolchain when `frontend/node_modules/.bin/next` is missing (`helpers/ensure-frontend.py`).
+3. Restores the frontend toolchain when `frontend/node_modules/.bin/next` is missing (`helpers/ensure-frontend.py`). Runs `npm ci --ignore-scripts --no-audit --no-fund` in `scripts/click-through/` when `node_modules/playwright` is missing (same check as `click-through-gate.sh`; Chromium itself is not installed).
 4. If `frontend/app/components/index.ts` is missing, writes a short barrel marked `verify-haystack scaffolding` so `page.tsx`'s `from './components'` compiles. Cleanup deletes that file if this run created it.
 5. Syncs backend deps with `uv` in `backend/`.
 6. Double-forks (`helpers/daemonize.py` plus setsid) so agent shells cannot reap the servers. Frontend: Next dev `--hostname 127.0.0.1 --port $FRONTEND_PORT` with CWD `frontend/`. Backend: uvicorn `app.main:app --host 127.0.0.1 --port $BACKEND_PORT` with CWD `backend/`.
