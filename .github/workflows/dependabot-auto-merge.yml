@@ -1,31 +1,38 @@
-# Auto-merge Dependabot PRs whose (highest) update type is semver patch/minor.
-# Never touches the S&P map refresh PRs (bot/sp500-map-*, #46): humans review those.
-# Grouped PRs report the highest update type in the group. Majors stay manual.
-# The merge waits for required status checks (backend, frontend) via --auto.
+# Daily: enable auto-merge on open Dependabot PRs whose every update is semver patch/minor.
+# Reads the update-type lines Dependabot writes into each commit body, so no pull_request_target
+# trigger is needed (GitHub blocks it on public repos without an Actions policy).
+# Majors and PRs with no metadata stay manual. Never touches the S&P map refresh PRs (bot/sp500-map-*).
+# Auto-merge waits for the required status checks (backend, frontend) before merging.
 name: Dependabot auto-merge
 
-on: pull_request_target
+on:
+  schedule:
+    - cron: "17 12 * * *"
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 jobs:
   auto-merge:
-    permissions:
-      contents: write
-      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]' && !startsWith(github.event.pull_request.head.ref, 'bot/sp500-map')
     steps:
-      - name: Fetch Dependabot metadata
-        id: meta
-        uses: dependabot/fetch-metadata@v3
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Enable auto-merge (patch/minor only)
-        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
-        run: gh pr merge --auto --squash "$PR_URL"
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for pr in $(gh pr list --author "app/dependabot" --state open --json number -q '.[].number'); do
+            types=$(gh pr view "$pr" --json commits -q '.commits[].messageBody' | sed -n 's/^ *update-type: *//p' | sort -u)
+            if [ -z "$types" ]; then
+              echo "#$pr: no update-type metadata, skipping"
+            elif grep -qv -e '^version-update:semver-patch$' -e '^version-update:semver-minor$' <<<"$types"; then
+              echo "#$pr: needs review ($(echo "$types" | tr '\n' ' '))"
+            else
+              echo "#$pr: enabling auto-merge"
+              gh pr merge --auto --squash "$pr"
+            fi
+          done
