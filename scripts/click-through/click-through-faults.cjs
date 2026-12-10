@@ -104,11 +104,21 @@ function pageHtml(kind, fault) {
     fault === 'non-edgar-timeout'
       ? '<script>fetch("/api/screen/sp500-oe-yield").catch(() => {});</script>'
       : '';
+  const busy = fault === 'screen-wait-no-aria-busy' ? '' : ' aria-busy="true"';
+  const pulse = fault === 'screen-wait-no-pulse' ? '' : '<span aria-hidden="true" class="lm-skeleton-bar"></span>';
   const screen = `
     <h1>S&P 500 owner-earnings yield</h1>
-    ${screenAlert}
     ${screenFetch}
-    <span data-testid="screen-oe-yield">3.1%</span>`;
+    <div id="screen-wait">
+      <p data-testid="screen-wait-status">Working…</p>
+      <table${busy}><tbody><tr><td>—</td><td>${pulse}<span class="sr-only">—</span></td></tr></tbody></table>
+    </div>
+    <template id="screen-ready">${screenAlert}<span data-testid="screen-oe-yield">3.1%</span></template>
+    <script>
+      setTimeout(() => {
+        document.getElementById('screen-wait').replaceWith(document.getElementById('screen-ready').content);
+      }, 1000);
+    </script>`;
   const sectors = `
     <h1>Top by GICS sector</h1>
     ${Array.from({ length: 11 }, (_, i) => `<a data-testid="sector-top-group-link" href="/sector/communication-services">Sector ${i + 1}</a>`).join("")}
@@ -329,6 +339,8 @@ function proveFixtureSourceGate() {
     ['console', { exit: 1, includes: 'console error' }],
     ['badge', { exit: 1, includes: 'issues badge' }],
     ['shadow-badge', { exit: 1, includes: 'issues badge' }],
+    ['screen-wait-no-aria-busy', { exit: 1, includes: 'waiting table is missing aria-busy' }],
+    ['screen-wait-no-pulse', { exit: 1, includes: 'waiting cells are missing the skeleton pulse' }],
     ['valid-error', { exit: 1, includes: 'valid path shows an error message' }],
     ['clipped', { exit: 1, includes: 'clipped at mobile width' }],
     ['late-hydration', { exit: 0, excludes: 'result=fail' }],
