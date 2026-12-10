@@ -14,6 +14,7 @@ SKILL_DIR = HELPERS.parent
 REPO_ROOT = SKILL_DIR.parent.parent.parent
 FRONTEND_DIR = REPO_ROOT / "frontend"
 BACKEND_DIR = REPO_ROOT / "backend"
+CLICK_THROUGH_DIR = REPO_ROOT / "scripts" / "click-through"
 ARTIFACTS_DIR = SKILL_DIR / "artifacts"
 CURRENT_RUN_FILE = SKILL_DIR / ".current-run"
 DAEMONIZE = HELPERS / "daemonize.py"
@@ -262,6 +263,13 @@ def main() -> None:
             subprocess.check_call([str(installer)], cwd=str(FRONTEND_DIR))
         if not next_bin.exists():
             die("frontend next binary missing; run helpers/ensure-frontend")
+
+    if not (CLICK_THROUGH_DIR / "node_modules" / "playwright").is_dir():
+        print("verify-haystack: installing scripts/click-through Playwright deps", flush=True)
+        subprocess.check_call(
+            [which("npm"), "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+            cwd=str(CLICK_THROUGH_DIR),
+        )
 
     scaffold, components_index = write_barrel()
     uv_bin = which("uv")
