@@ -2,6 +2,7 @@ import os
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Unpack
 from unittest import mock
 from urllib.parse import urlsplit
 
@@ -14,6 +15,7 @@ from app.metrics import (
     LOCKED_LABELS,
     SCHEMA_VERSION,
     TREASURY_LABEL,
+    StatementRow,
     build_table,
     compute_year,
 )
@@ -38,7 +40,7 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(LOCKED_LABELS[-2], "30 Year Treasury (DGS30)")
 
     def test_compute_and_table(self):
-        stmt = {
+        stmt: StatementRow = {
             "revenue": 100,
             "net_income": 10,
             "equity": 50,
@@ -88,7 +90,7 @@ class TestMetrics(unittest.TestCase):
         self.assertAlmostEqual(dgs30["raw"]["2024"], 0.05)
 
     def test_owner_earnings_yield_missing_close(self):
-        stmt = {
+        stmt: StatementRow = {
             "revenue": 100,
             "net_income": 10,
             "equity": 50,
@@ -107,7 +109,7 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(yield_row["values"]["2024"], "—")
 
     def test_owner_earnings_yield_missing_owner_earnings(self):
-        stmt = {
+        stmt: StatementRow = {
             "revenue": 100,
             "net_income": 10,
             "equity": 50,
@@ -127,8 +129,8 @@ class TestMetrics(unittest.TestCase):
         yield_row = next(r for r in rows if r["metric"] == "Owner Earnings / Last Close Price")
         self.assertEqual(yield_row["values"]["2024"], "—")
 
-    def _ntav_stmt(self, **overrides: float | None) -> dict[str, float | None]:
-        stmt: dict[str, float | None] = {
+    def _ntav_stmt(self, **overrides: Unpack[StatementRow]) -> StatementRow:
+        stmt: StatementRow = {
             "revenue": 100,
             "net_income": 10,
             "equity": 50,

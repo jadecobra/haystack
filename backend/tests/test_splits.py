@@ -10,7 +10,6 @@ import time
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
 from unittest import mock
 from urllib.parse import urlsplit
 
@@ -21,6 +20,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app import edgar, quote
+from app.metrics import StatementRow
+from tests.narrow import number
 
 
 def _entry(
@@ -386,7 +387,7 @@ class TestPostFilingSplits(unittest.TestCase):
         payload = _sndk_payload()
         self.assertEqual(edgar.latest_filed(payload), date(2026, 8, 17))
 
-        rows: dict[int, dict[str, Any]] = {
+        rows: dict[int, StatementRow] = {
             2026: {
                 "shares": 100.0,
                 "dividends_per_share": 0.8,
@@ -410,7 +411,7 @@ class TestPostFilingSplits(unittest.TestCase):
             basis=date(2026, 8, 17),
         )
         self.assertEqual(rows[2026]["shares"], 800.0)
-        self.assertAlmostEqual(rows[2026]["dividends_per_share"], 0.1)
+        self.assertAlmostEqual(number(rows[2026]["dividends_per_share"]), 0.1)
         self.assertEqual(rows[2026]["owner_earnings"], 500.0)
         self.assertEqual(rows[2026]["dividends"], 50.0)
         self.assertIsNone(rows[2025]["shares"])

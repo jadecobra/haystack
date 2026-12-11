@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import date
+from typing import Any, TypedDict
 
 from app.tags import LABELED_CASH_TAGS
 
@@ -118,6 +119,35 @@ PERCENT_LABELS = frozenset(
     for label in group["labels"]
 )
 
+class StatementRow(TypedDict, total=False):
+    """One fiscal year of mapped statement values.
+
+    ``total=False`` because fixture and test rows omit keys; a missing key and
+    a ``None`` value both leave the metric blank (see ``compute_year``).
+    """
+
+    revenue: float | None
+    net_income: float | None
+    equity: float | None
+    assets: float | None
+    total_liabilities: float | None
+    debt: float | None
+    owner_earnings: float | None
+    dividends: float | None
+    shares: float | None
+    cash: float | None
+    debt_state: str
+    dividends_per_share: float | None
+    cash_tag: str | None
+    shares_basis_date: date | None
+    stockholders_equity: float | None
+    goodwill: float | None
+    intangibles_ex_goodwill: float | None
+    preferred_stock: float | None
+    shares_source: str
+    shares_note: str
+
+
 FIELDS = (
     "revenue",
     "net_income",
@@ -178,7 +208,7 @@ def _fmt_shares(value: float | None) -> str:
 
 
 def compute_year(
-    stmt: dict[str, Any],
+    stmt: StatementRow,
     treasury_yield: float | None,
     previous_close: float | None = None,
 ) -> dict[str, float | None]:
@@ -244,7 +274,7 @@ def compute_year(
 
 
 def _net_tangible_asset_value_per_share(
-    stmt: dict[str, Any],
+    stmt: StatementRow,
     shares: float | None,
 ) -> float | None:
     """StockholdersEquity minus goodwill, other intangibles, and preferred, per share.
@@ -314,7 +344,7 @@ def format_cell(label: str, value: float | None) -> str:
 
 def build_table(
     years: list[int],
-    statements: dict[int, dict[str, Any]],
+    statements: dict[int, StatementRow],
     treasury_by_year: dict[int, float] | None = None,
     previous_close: float | None = None,
 ) -> list[dict[str, Any]]:

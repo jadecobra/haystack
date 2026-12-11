@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from app.metrics import StatementRow
 from app.sp1500_map import (
     INDEX_IDS,
     Constituent,
@@ -127,7 +128,7 @@ def _row_from_facts(
     ticker: str,
     *,
     years: list[int],
-    statements: dict[int, dict[str, Any]],
+    statements: dict[int, StatementRow],
     company_name: str | None,
     quote: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
@@ -141,7 +142,7 @@ def _row_or_reason(
     ticker: str,
     *,
     years: list[int],
-    statements: dict[int, dict[str, Any]],
+    statements: dict[int, StatementRow],
     company_name: str | None,
     quote: dict[str, Any] | None,
     financial: bool | None = None,
@@ -219,7 +220,7 @@ def _window_years(years: list[int], limit: int = 5) -> list[int]:
     return sorted(set(cleaned), reverse=True)[:limit]
 
 
-def _mean_oe_per_share(window: list[int], statements: dict[int, dict[str, Any]]) -> float | None:
+def _mean_oe_per_share(window: list[int], statements: dict[int, StatementRow]) -> float | None:
     """Mean owner earnings per share. Years missing OE or shares are skipped."""
     values: list[float] = []
     for year in window:
@@ -234,7 +235,7 @@ def _mean_oe_per_share(window: list[int], statements: dict[int, dict[str, Any]])
     return sum(values) / len(values)
 
 
-def _sum_field(window: list[int], statements: dict[int, dict[str, Any]], key: str) -> float | None:
+def _sum_field(window: list[int], statements: dict[int, StatementRow], key: str) -> float | None:
     """Sum of one field. Years missing that field are skipped. Negatives count."""
     total = 0.0
     seen = False
@@ -266,7 +267,7 @@ def _num(value: Any) -> float | None:
 
 
 def sector_columns(
-    statements: dict[int, dict[str, Any]],
+    statements: dict[int, StatementRow],
     *,
     years: list[int],
     price: float,
@@ -362,7 +363,7 @@ def column_coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return out
 
 
-def _debt_for_row(stmt: dict[str, Any]) -> tuple[float | None, str]:
+def _debt_for_row(stmt: StatementRow) -> tuple[float | None, str]:
     """Debt total and state for the row's fiscal year.
 
     Rows built from older fetch_facts that omit ``debt_state`` derive the
@@ -456,7 +457,7 @@ def rank_rows(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 def build_payload(
     tickers: list[str],
     *,
-    fetch_facts: Callable[[str], tuple[list[int], dict[int, dict[str, Any]], str, str | None]],
+    fetch_facts: Callable[[str], tuple[list[int], dict[int, StatementRow], str, str | None]],
     fetch_quote: Callable[[str], dict[str, Any] | None],
     built_at: str | None = None,
     error: str | None = None,
@@ -836,7 +837,7 @@ def write_snapshot(
     return cache_path
 
 
-def _live_facts(ticker: str) -> tuple[list[int], dict[int, dict[str, Any]], str, str | None]:
+def _live_facts(ticker: str) -> tuple[list[int], dict[int, StatementRow], str, str | None]:
     from app import edgar
 
     return edgar.statements_for_ticker(ticker)

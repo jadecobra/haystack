@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import math
 from datetime import date, timedelta
+from typing import cast
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -16,6 +17,7 @@ from app.metrics import (
     LOCKED_LABELS,
     PERCENT_LABELS,
     TREASURY_LABEL,
+    StatementRow,
     build_table,
     compute_year,
     format_cell,
@@ -156,6 +158,11 @@ def test_owner_earnings_shift_linearity(
         )
 
 
+def _as_row(raw: dict[str, float | None]) -> StatementRow:
+    """Generated rows pick fields by name, so the key set is only known at runtime."""
+    return cast(StatementRow, raw)
+
+
 @st.composite
 def _statement_dict(draw: st.DrawFn, *, allow_dps_override: bool = False) -> dict[str, float | None]:
     stmt: dict[str, float | None] = {
@@ -180,8 +187,8 @@ def test_compute_year_and_build_table_contract(
     treasury_yield: float | None,
     previous_close: float | None,
 ) -> None:
-    statements = {
-        year: data.draw(_statement_dict(allow_dps_override=True)) for year in years
+    statements: dict[int, StatementRow] = {
+        year: _as_row(data.draw(_statement_dict(allow_dps_override=True))) for year in years
     }
     single = compute_year(
         statements[years[0]] if years else {},
@@ -219,8 +226,8 @@ def test_metrics_scale_invariance(
         if val is not None:
             scaled_stmt[field] = val * scale
 
-    before = compute_year(stmt, treasury_yield, previous_close)
-    after = compute_year(scaled_stmt, treasury_yield, previous_close)
+    before = compute_year(_as_row(stmt), treasury_yield, previous_close)
+    after = compute_year(_as_row(scaled_stmt), treasury_yield, previous_close)
 
     for label in PERCENT_LABELS:
         _assert_close_or_both_none(after[label], before[label])
@@ -255,8 +262,8 @@ def test_metrics_split_invariance(
     if dps is not None:
         split_stmt["dividends_per_share"] = dps / factor
 
-    before = compute_year(stmt, treasury_yield, previous_close)
-    after = compute_year(split_stmt, treasury_yield, previous_close / factor)
+    before = compute_year(_as_row(stmt), treasury_yield, previous_close)
+    after = compute_year(_as_row(split_stmt), treasury_yield, previous_close / factor)
 
     for label in CLOSE_YIELD_LABELS:
         _assert_close_or_both_none(after[label], before[label])
@@ -293,7 +300,7 @@ def test_zero_or_none_denominators_never_raise_and_format_dash(
             "shares": zero_or_none,
         }
     )
-    computed = compute_year(stmt, treasury_yield=zero_or_none, previous_close=zero_or_none)
+    computed = compute_year(_as_row(stmt), treasury_yield=zero_or_none, previous_close=zero_or_none)
     non_ratio_fields = {"Shares Outstanding", "30 Year Treasury (DGS30)"}
     for metric_label, val in computed.items():
         if metric_label in non_ratio_fields:
@@ -458,7 +465,7 @@ def test_apply_market_splits_noop_for_prior_or_invalid_splits(
     non_after_days: list[int],
     bad_ratio: float,
 ) -> None:
-    statements = {
+    statements: dict[int, StatementRow] = {
         2024: {
             "shares": shares,
             "dividends_per_share": dps,
@@ -487,7 +494,7 @@ def test_apply_market_splits_scaling_and_market_cap_dps_invariant(
     dps: float,
     ratios: list[float],
 ) -> None:
-    statements = {
+    statements: dict[int, StatementRow] = {
         2024: {
             "shares": shares,
             "dividends_per_share": dps,
@@ -523,7 +530,7 @@ def test_apply_market_splits_round_trip(
     dps: float,
     ratio: float,
 ) -> None:
-    statements = {
+    statements: dict[int, StatementRow] = {
         2024: {
             "shares": shares,
             "dividends_per_share": dps,

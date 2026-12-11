@@ -10,9 +10,9 @@ Goldens are checked against the 10-K per-share figures:
 from __future__ import annotations
 
 import unittest
-from typing import Any
 
 from app import edgar, share_classes
+from app.metrics import StatementRow
 from app.sp1500_map import load_constituents
 from tests.narrow import number
 
@@ -101,7 +101,7 @@ class TestGoldensFromSeed(unittest.TestCase):
             self.assertEqual(accn, exp_accn)
             self.assertEqual(shares, exp_shares)
             self.assertIn("diluted traded class", how)
-        st: dict[int, dict[str, Any]] = {y: {"shares": None} for y in range(2019, 2025)}
+        st: dict[int, StatementRow] = {y: {"shares": None} for y in range(2019, 2025)}
         st[2025] = {"shares": 140_621_000.0}
         share_classes.apply("1609711", st)
         for year, (exp_shares, _exp_accn) in expected.items():
@@ -116,7 +116,7 @@ class TestGoldensFromSeed(unittest.TestCase):
                 self.assertGreater(shares or 0, 0, (cik, year, how))
 
     def test_apply_fills_only_missing_years(self):
-        st: dict[int, dict[str, Any]] = {2025: {"shares": None}, 2024: {"shares": 123.0}}
+        st: dict[int, StatementRow] = {2025: {"shares": None}, 2024: {"shares": 123.0}}
         share_classes.apply("1403161", st)
         self.assertEqual(st[2025]["shares"], 1_966e6)
         self.assertEqual(st[2024]["shares"], 123.0)
