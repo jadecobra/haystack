@@ -1,8 +1,10 @@
 # Weekly: upgrade every dependency to latest (root uv lock, frontend pnpm, click-through npm)
 # and open one PR (#282). Dependabot skips majors and ungrouped bumps; this does not.
 # The PR is opened with the screen GitHub App token because GITHUB_TOKEN PRs do not fire CI,
-# and the required checks (backend, frontend) must run for auto-merge to work.
-# Auto-merge is enabled, so it lands only when those checks pass. A red PR stays open for a human.
+# and the required checks (backend, frontend) must run before the merge.
+# The job then waits for every check on the PR (perf-trace and click-through are not required by the
+# ruleset, so --auto would merge past them) and squash-merges only when all are green.
+# A red PR stays open for a human and the job still succeeds.
 # typescript is held at 6.x: typescript-eslint does not support TS 7 yet
 # (typescript-eslint/typescript-eslint#10940). Drop the exclusion once it does.
 name: Weekly dependency upgrade
@@ -27,7 +29,7 @@ concurrency:
 jobs:
   upgrade:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
     steps:
@@ -62,7 +64,7 @@ jobs:
           git diff --stat | tee /tmp/upgrade-diff.txt
           if git diff --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
           { echo "### Weekly dependency upgrade (dry_run: $DRY_RUN)"; echo '```'; cat /tmp/upgrade-diff.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Open PR and enable auto-merge
+      - name: Open PR and merge when every check is green
         if: steps.diff.outputs.changed == 'true' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -75,7 +77,7 @@ jobs:
           git add -A uv.lock frontend/package.json frontend/pnpm-lock.yaml scripts/click-through/package.json scripts/click-through/package-lock.json
           git commit -m "chore(deps): weekly upgrade of all dependencies to latest"
           git push --force origin "HEAD:refs/heads/$branch"
-          body=$(printf 'Weekly upgrade of every dependency to latest (#282). Auto-merge is on: it lands only when backend and frontend pass. A red PR means an upgrade broke something; fix or hold it.\n\n```\n%s\n```\n' "$(cat /tmp/upgrade-diff.txt)")
+          body=$(printf 'Weekly upgrade of every dependency to latest (#282). It merges only when every check passes, perf-trace included. A red PR means an upgrade broke something; fix or hold it.\n\n```\n%s\n```\n' "$(cat /tmp/upgrade-diff.txt)")
           existing=$(gh pr list --head "$branch" --base main --state open --json number -q '.[0].number // empty')
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "chore(deps): weekly upgrade ($(date -u +%Y-%m-%d))" --body "$body"
@@ -83,4 +85,18 @@ jobs:
           else
             pr=$(gh pr create --base main --head "$branch" --title "chore(deps): weekly upgrade ($(date -u +%Y-%m-%d))" --body "$body")
           fi
-          gh pr merge --auto --squash "$pr"
+          for _ in $(seq 1 90); do
+            sleep 30
+            checks=$(gh pr checks "$pr" --json name,bucket -q '.[] | .name + " " + .bucket')
+            if grep -qE ' (fail|cancel)$' <<<"$checks"; then
+              echo "::warning::PR $pr has a failing check; left open for a human"
+              echo "$checks"
+              exit 0
+            fi
+            if grep -q '^backend ' <<<"$checks" && grep -q '^frontend ' <<<"$checks" && ! grep -q ' pending$' <<<"$checks"; then
+              gh pr merge --squash "$pr"
+              exit 0
+            fi
+          done
+          echo "::error::PR $pr checks did not finish in 45 minutes"
+          exit 1
