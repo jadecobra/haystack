@@ -1161,7 +1161,7 @@ if (require.main === module) (async () => {
       console.log(
         `PERF_TRACE reduced_motion=${reducedMotion} longest_ms=${budget.longestMs} trace_longest_ms=${budget.traceLongestMs} observer_longest_ms=${budget.observerLongestMs} worst=${budget.worstName} breakdown=${breakdownText} trace=${traceFile}`
       );
-      if (!budget.passed) {
+      if (!budget.passed && process.env.PERF_TRACE_NO_GATE !== '1') {
         console.error(
           `PERF_TRACE_FAIL: longest frame/task ${budget.longestMs} ms (> ${budget.thresholdMs} ms) [${budget.worstName}] breakdown=${breakdownText}`
         );

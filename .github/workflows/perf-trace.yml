@@ -56,6 +56,5 @@ jobs:
         with:
           name: perf-traces
           path: |
-            .cursor/skills/verify-haystack/artifacts/analyze-results/trace.json
-            .cursor/skills/verify-haystack/artifacts/analyze-results/trace-reduced.json
+            .cursor/skills/verify-haystack/artifacts/analyze-results/trace*.json
           if-no-files-found: error

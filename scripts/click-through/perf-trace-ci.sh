@@ -125,23 +125,43 @@ if [ "$ready" -ne 1 ]; then
 fi
 
 cd "$here"
-run_one() {
-  local log
-  log="$(mktemp)"
-  set +e
-  node "$here/browser.cjs" analyze AAPL "$@" | tee "$log"
-  local code=${PIPESTATUS[0]}
-  set -e
-  if [ "$code" -ne 0 ]; then
+budget_ms=200
+runs=3
+artifacts="$root/.cursor/skills/verify-haystack/artifacts/analyze-results"
+
+# Gate on the median longest_ms of $runs traces (#297). One trace is dominated by
+# runner noise; the budget stays at ${budget_ms} ms (#221).
+run_mode() {
+  local label="$1" tag="$2"
+  shift 2
+  local values=() i log
+  for i in $(seq 1 "$runs"); do
+    log="$(mktemp)"
+    set +e
+    PERF_TRACE_NO_GATE=1 node "$here/browser.cjs" analyze AAPL "$@" | tee "$log"
+    local code=${PIPESTATUS[0]}
+    set -e
+    if [ "$code" -ne 0 ]; then
+      rm -f "$log"
+      exit "$code"
+    fi
+    local line
+    line="$(grep '^PERF_TRACE ' "$log" || true)"
     rm -f "$log"
-    exit "$code"
-  fi
-  if ! grep -q '^PERF_TRACE ' "$log"; then
-    printf '%s\n' "perf-trace FAIL path=trace problem=missing PERF_TRACE line"
-    rm -f "$log"
+    if [ -z "$line" ]; then
+      printf '%s\n' "perf-trace FAIL path=trace problem=missing PERF_TRACE line"
+      exit 1
+    fi
+    values+=("$(printf '%s' "$line" | sed -E 's/.* longest_ms=([0-9.]+) .*/\1/')")
+    cp "$artifacts/${tag}.json" "$artifacts/${tag}-${i}.json"
+  done
+  local median
+  median="$(node -e 'const {medianMs}=require(process.argv[1]);console.log(medianMs(process.argv.slice(2)))' "$here/perf-trace.cjs" "${values[@]}")"
+  printf '%s\n' "PERF_TRACE_MEDIAN mode=${label} runs=${runs} longest_ms=${values[*]} median_ms=${median} budget_ms=${budget_ms}"
+  if ! node -e 'process.exit(Number(process.argv[1]) <= Number(process.argv[2]) ? 0 : 1)' "$median" "$budget_ms"; then
+    printf '%s\n' "PERF_TRACE_FAIL: median longest frame/task ${median} ms (> ${budget_ms} ms) mode=${label} longest_ms=${values[*]}"
     exit 1
   fi
-  rm -f "$log"
 }
-run_one
-run_one --reduced-motion
+run_mode normal trace
+run_mode reduced_motion trace-reduced --reduced-motion
