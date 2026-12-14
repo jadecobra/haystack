@@ -1,10 +1,9 @@
 # Dependabot: weekly version updates + grouped security updates.
-# - minor/patch version updates: one grouped PR per ecosystem (auto-merged by
-#   .github/workflows/dependabot-auto-merge.yml once CI is green)
+# Dependabot PRs never merge automatically. They act as cues for
+# .github/workflows/weekly-upgrade.yml, which bumps every dependency together.
+# - minor/patch version updates: one grouped PR per ecosystem
 # - security updates: one grouped PR per ecosystem
-# - semver-major updates: npm and uv stay ungrouped (separate PRs, merged by hand).
-#   github-actions majors sit in actions-all. A grouped PR that includes a
-#   semver-major stays manual (dependabot-auto-merge.yml is patch and minor only).
+# - semver-major updates: npm and uv stay ungrouped; github-actions majors sit in actions-all.
 # uv: the live lock is the ROOT uv.lock (uv workspace; backend/ is a member and
 # has no lockfile of its own since 5c36d47), so the uv directory is "/".
 version: 2
