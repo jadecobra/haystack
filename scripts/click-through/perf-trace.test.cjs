@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
-const { evaluateFrameBudget, summarizeTrace } = require('./perf-trace.cjs');
+const { evaluateFrameBudget, medianMs, summarizeTrace } = require('./perf-trace.cjs');
 
 describe('perf-trace helper (#217)', () => {
   it('identifies the longest CrRendererMain task and its child breakdown', () => {
@@ -38,5 +38,11 @@ describe('perf-trace helper (#217)', () => {
     const budget = evaluateFrameBudget(summary, [{ entryType: 'longtask', duration: 62.4 }], 200);
     assert.equal(budget.passed, true);
     assert.equal(budget.longestMs, 62.4);
+  });
+
+  it('gates on the median of the traces (#297)', () => {
+    assert.equal(medianMs([201.4, 119.9, 150.2]), 150.2);
+    assert.equal(medianMs([10, 20]), 15);
+    assert.ok(Number.isNaN(medianMs([])));
   });
 });

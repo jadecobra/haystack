@@ -106,7 +106,16 @@ function evaluateFrameBudget(summary, observerEntries = [], thresholdMs = 200) {
   };
 }
 
+function medianMs(values) {
+  const sorted = values.map(Number).sort((a, b) => a - b);
+  if (sorted.length === 0 || sorted.some(Number.isNaN)) return NaN;
+  const mid = sorted.length >> 1;
+  const value = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(value * 10) / 10;
+}
+
 module.exports = {
+  medianMs,
   evaluateFrameBudget,
   findMainThreadIds,
   summarizeTrace,
