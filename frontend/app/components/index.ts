@@ -3,6 +3,7 @@ export type { ButtonProps } from "./button";
 export { Card } from "./card";
 export type { CardProps, CardVariant } from "./card";
 export { DataTable } from "./data-table";
+export { DisclosureButton } from "./disclosure-button";
 export type {
   DataTableProps,
   DataTableRow,

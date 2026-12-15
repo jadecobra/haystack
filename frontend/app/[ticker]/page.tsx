@@ -6,6 +6,7 @@ import { normalizeTickerSegment } from '../utils/ticker';
 
 type PageProps = {
   params: Promise<{ ticker: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 function shareTitle(symbol: string, company: string | null): string {
@@ -62,8 +63,9 @@ function decodedSegment(raw: string): string | null {
   }
 }
 
-export default async function TickerPage({ params }: PageProps) {
+export default async function TickerPage({ params, searchParams }: PageProps) {
   const { ticker: raw } = await params;
+  const { open } = await searchParams;
   const decoded = decodedSegment(raw);
   const symbol = normalizeTickerSegment(raw);
   if (!decoded || !symbol) {
@@ -74,5 +76,11 @@ export default async function TickerPage({ params }: PageProps) {
   }
 
   // key: peer links navigate /A -> /B client-side; remount so B analyzes fresh (#42).
-  return <AnalyzePage key={symbol} initialTicker={symbol} />;
+  return (
+    <AnalyzePage
+      key={symbol}
+      initialTicker={symbol}
+      initialOpenSections={typeof open === 'string' ? open : null}
+    />
+  );
 }

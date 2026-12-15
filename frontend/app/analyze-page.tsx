@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { Button, Card, DataTable, Input, PageShell, TextLink } from './components';
+import { Button, Card, DataTable, DisclosureButton, Input, PageShell, TextLink } from './components';
 import {
   ANALYZE_TIMEOUT_MESSAGE,
   ANALYZE_TIMEOUT_MS,
@@ -51,6 +51,7 @@ import {
 } from '../lib/analyzeFlow';
 import Link from 'next/link';
 import { LOCKED_GROUPS, type LockedGroup as MetricGroup } from '../lib/locked-groups';
+import { OPEN_SECTIONS_PARAM, openSectionsQuery, parseOpenSections } from '../lib/openSections';
 
 import {
   startTransition,
@@ -276,8 +277,12 @@ function buildTableRows(args: {
   rows: MetricRow[] | null;
   treasuryLabel?: string;
   dgs30Line?: string | null;
-}): Array<{ kind: 'group'; title: string } | { kind: 'data'; cells: ReactNode[] }> {
-  const { groups, years, rows, treasuryLabel, dgs30Line } = args;
+  openGroups: ReadonlySet<string>;
+}): Array<
+  | { kind: 'group'; id: string; title: string; open: boolean }
+  | { kind: 'data'; cells: ReactNode[] }
+> {
+  const { groups, years, rows, treasuryLabel, dgs30Line, openGroups } = args;
   const byMetric = rows ? new Map(rows.map((row) => [row.metric, row])) : null;
   const effectiveGroups =
     groups.length > 0
@@ -287,14 +292,16 @@ function buildTableRows(args: {
         : [];
 
   const tableRows: Array<
-    | { kind: 'group'; title: string }
+    | { kind: 'group'; id: string; title: string; open: boolean }
     | { kind: 'data'; cells: ReactNode[] }
   > = [];
 
   for (const group of effectiveGroups) {
+    const open = !group.title || openGroups.has(group.id);
     if (group.title) {
-      tableRows.push({ kind: 'group', title: group.title });
+      tableRows.push({ kind: 'group', id: group.id, title: group.title, open });
     }
+    if (!open) continue;
     for (const label of group.labels) {
       const row = byMetric?.get(label);
       const metricLabel =
@@ -334,8 +341,19 @@ function syncSharePath(symbol: string) {
   const path = `/${symbol}`;
   // Exact path so /aapl normalizes to /AAPL in the address bar.
   if (window.location.pathname === path) return;
-  window.history.replaceState(window.history.state, '', path);
+  window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
 }
+
+function syncOpenSectionsQuery(value: string | null) {
+  const url = new URL(window.location.href);
+  if (value === null) url.searchParams.delete(OPEN_SECTIONS_PARAM);
+  else url.searchParams.set(OPEN_SECTIONS_PARAM, value);
+  window.history.replaceState(window.history.state, '', url);
+}
+
+const PEERS_SECTION = 'peers';
+const SECTOR_SECTION = 'sector';
+const SECTION_IDS = [...LOCKED_GROUPS.map((group) => group.id), PEERS_SECTION, SECTOR_SECTION];
 
 async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
   for (const slug of ['sp1500-oe-yield', 'sp500-oe-yield']) {
@@ -353,9 +371,10 @@ async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
 
 type AnalyzePageProps = {
   initialTicker?: string;
+  initialOpenSections?: string | null;
 };
 
-export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
+export function AnalyzePage({ initialTicker, initialOpenSections }: AnalyzePageProps) {
   const seeded = initialTicker
     ? normalizeTickerSegment(initialTicker) ?? ''
     : '';
@@ -369,6 +388,19 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
   const view = flow.view;
 
   const [peerSort, setPeerSort] = useState<PeerSortKey>('oe_yield');
+  const [openSections, setOpenSections] = useState<ReadonlySet<string>>(() =>
+    parseOpenSections(initialOpenSections, SECTION_IDS),
+  );
+  const applyOpenSections = (next: ReadonlySet<string>) => {
+    setOpenSections(next);
+    syncOpenSectionsQuery(openSectionsQuery(next, SECTION_IDS));
+  };
+  const toggleSection = (id: string) => {
+    const next = new Set(openSections);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    applyOpenSections(next);
+  };
   const [sectorSnap, setSectorSnap] = useState<SectorSnapshot | null>(null);
   const yearsCacheRef = useRef<string[]>([]);
   const analyzeAbortRef = useRef<AbortController | null>(null);
@@ -557,6 +589,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
           rows: ready?.rows ?? null,
           treasuryLabel: ready?.treasury_label,
           dgs30Line,
+          openGroups: openSections,
         })
       : [];
 
@@ -694,186 +727,221 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
               {WAIT_STATUS}
             </p>
           )}
-          <DataTable headers={headers} rows={rows} loading={view.kind === 'waiting'} />
+          <div className="mb-2 flex justify-end gap-4 text-sm">
+            <button
+              type="button"
+              data-testid="sections-expand-all"
+              onClick={() => applyOpenSections(new Set(SECTION_IDS))}
+              className="text-zinc-400 hover:text-zinc-100"
+            >
+              Expand all
+            </button>
+            <button
+              type="button"
+              data-testid="sections-collapse-all"
+              onClick={() => applyOpenSections(new Set())}
+              className="text-zinc-400 hover:text-zinc-100"
+            >
+              Collapse all
+            </button>
+          </div>
+          <DataTable
+            headers={headers}
+            rows={rows}
+            loading={view.kind === 'waiting'}
+            onToggleGroup={toggleSection}
+          />
           {peersTitle && peersBlock ? (
             <section className="mt-6" data-testid="peers-section">
-              <h3 className="text-base sm:text-lg text-zinc-300 mb-1">{peersTitle}</h3>
-              {peersSub || peersWidenLink ? (
-                <p className="text-sm text-zinc-500 mb-2" data-testid="peers-note">
-                  {peersSub}
-                  {peersSub && peersWidenLink ? ' · ' : null}
-                  {peersWidenLink ? (
-                    <Link
-                      href={peersWidenLink.href}
-                      data-testid="peers-widen-link"
-                      className="underline underline-offset-4 text-zinc-300 hover:text-white"
-                    >
-                      {peersWidenLink.label}
-                    </Link>
+              <h3 className="text-base sm:text-lg text-zinc-300 mb-1">
+                <DisclosureButton
+                  sectionId={PEERS_SECTION}
+                  open={openSections.has(PEERS_SECTION)}
+                  onToggle={toggleSection}
+                >
+                  {peersTitle}
+                </DisclosureButton>
+              </h3>
+              {openSections.has(PEERS_SECTION) ? (
+                <>
+                  {peersSub || peersWidenLink ? (
+                    <p className="text-sm text-zinc-500 mb-2" data-testid="peers-note">
+                      {peersSub}
+                      {peersSub && peersWidenLink ? ' · ' : null}
+                      {peersWidenLink ? (
+                        <Link
+                          href={peersWidenLink.href}
+                          data-testid="peers-widen-link"
+                          className="underline underline-offset-4 text-zinc-300 hover:text-white"
+                        >
+                          {peersWidenLink.label}
+                        </Link>
+                      ) : null}
+                    </p>
                   ) : null}
-                </p>
-              ) : null}
-              {peersBlock.rows && peersBlock.rows.length > 0 ? (
-                <div className="max-h-[70vh] overflow-auto">
-                  <table className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0">
-                    <thead>
-                      <tr className="border-b border-edge">
-                        {SECTOR_TABLE_HEADERS.map((header, index) => {
-                          const key =
-                            header === 'OE yield' ? 'oe_yield' : header === 'NI margin' ? 'ni_margin' : null;
-                          const active = key != null && peerSort === key;
-                          return (
-                          <th
-                            key={header}
-                            aria-sort={key ? (active ? 'descending' : 'none') : undefined}
-                            className={`text-left py-2 sm:py-3 px-2 font-semibold text-zinc-400 whitespace-nowrap sticky top-0 border-b border-edge bg-canvas z-20${
-                              index === 0 ? ' left-0 z-30' : ' border-l border-edge/40'
-                            }`}
-                          >
-                            {key ? (
-                              <button
-                                type="button"
-                                onClick={() => setPeerSort(key)}
-                                className={active ? 'text-white' : 'hover:text-white'}
-                              >
-                                {header}
-                              </button>
-                            ) : (
-                              header
-                            )}
-                          </th>
-                          );
-                        })}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sortPeerRows(peersBlock.rows, peerSort).map((row) => {
-                        const isCurrent = row.current === true;
-                        const isDash = Boolean(row.missing);
-                        const cells = sectorCells(row);
-                        return (
-                          <tr
-                            key={`${row.ticker}-${isCurrent ? 'current' : 'peer'}`}
-                            data-testid="peer-row"
-                            data-current={isCurrent ? 'true' : 'false'}
-                            data-dash={isDash ? 'true' : 'false'}
-                            aria-current={isCurrent ? 'true' : undefined}
-                            className={
-                              isCurrent
-                                ? 'bg-zinc-800 font-semibold'
-                                : 'bg-canvas'
-                            }
-                          >
-                            <td
-                              className={`py-2 sm:py-3 px-2 whitespace-normal max-w-[16rem] sm:max-w-xs sticky left-0 z-10 ${
-                                isCurrent ? 'bg-zinc-800' : 'bg-canvas'
-                              }`}
-                            >
-                              <Link
-                                href={`/${row.ticker}`}
-                                data-testid="peer-link"
-                                title={row.name ?? undefined}
-                                className={`underline underline-offset-4 hover:text-white ${
-                                  isCurrent ? 'text-white' : 'text-zinc-200'
+                  {peersBlock.rows && peersBlock.rows.length > 0 ? (
+                    <div className="max-h-[70vh] overflow-auto">
+                      <table className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0">
+                        <thead>
+                          <tr className="border-b border-edge">
+                            {SECTOR_TABLE_HEADERS.map((header, index) => {
+                              const key =
+                                header === 'OE yield' ? 'oe_yield' : header === 'NI margin' ? 'ni_margin' : null;
+                              const active = key != null && peerSort === key;
+                              return (
+                              <th
+                                key={header}
+                                aria-sort={key ? (active ? 'descending' : 'none') : undefined}
+                                className={`text-left py-2 sm:py-3 px-2 font-semibold text-zinc-400 whitespace-nowrap sticky top-0 border-b border-edge bg-canvas z-20${
+                                  index === 0 ? ' left-0 z-30' : ' border-l border-edge/40'
                                 }`}
                               >
-                                {row.ticker}
-                              </Link>
-                            </td>
-                            {cells.map((text, i) => {
-                              if (i === OE_YIELD_CELL_INDEX) {
-                                return (
-                                  <td
-                                    key="OE yield"
-                                    className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                {key ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPeerSort(key)}
+                                    className={active ? 'text-white' : 'hover:text-white'}
                                   >
-                                    <span data-testid="peer-oe-yield">
-                                      {text}
-                                      {row.oe_yield != null && row.oe_basis_note ? (
-                                        <span className="ml-1 text-xs text-zinc-500">{row.oe_basis_note}</span>
-                                      ) : null}
-                                    </span>
-                                  </td>
-                                );
-                              }
-                              if (i === PRICE_CELL_INDEX) {
-                                const cell = priceCell(row);
-                                return (
-                                  <td
-                                    key="Price"
-                                    className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
-                                  >
-                                    <span data-testid="peer-price" title={cell.title ?? undefined}>
-                                      {cell.amount}
-                                      {cell.asOf ? (
-                                        <span className="ml-1 text-xs text-zinc-500">{cell.asOf}</span>
-                                      ) : null}
-                                    </span>
-                                  </td>
-                                );
-                              }
-                              if (i !== DEBT_CELL_INDEX) {
-                                return (
-                                  <td
-                                    key={SECTOR_TABLE_HEADERS[i + 1]}
-                                    className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
-                                  >
-                                    {text}
-                                  </td>
-                                );
-                              }
-                              const { title } = debtCell(row);
-                              return (
-                                <td
-                                  key="de"
-                                  className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
-                                >
-                                  <span
-                                    data-testid="peer-de"
-                                    title={title ?? undefined}
-                                    className={
-                                      title
-                                        ? 'cursor-help underline decoration-dotted underline-offset-4'
-                                        : undefined
-                                    }
-                                  >
-                                    {text}
-                                  </span>
-                                </td>
+                                    {header}
+                                  </button>
+                                ) : (
+                                  header
+                                )}
+                              </th>
                               );
                             })}
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm sm:text-base">
-                  {peersBlock.peers.map((peer) => (
-                    <li key={peer.ticker}>
-                      <Link
-                        href={`/${peer.ticker}`}
-                        data-testid="peer-link"
-                        title={peer.name ?? undefined}
-                        className="underline underline-offset-4 text-zinc-200 hover:text-white"
-                      >
-                        {peer.ticker}
-                      </Link>
-                      {peerRevenue(peer) ? (
-                        <span className="ml-1 text-zinc-500 text-xs sm:text-sm" data-testid="peer-revenue">
-                          {peerRevenue(peer)}
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                  {peersExtra ? <li className="text-zinc-500">{peersExtra}</li> : null}
-                </ul>
-              )}
-              {peersBlank ? (
-                <p className="text-sm text-zinc-500" data-testid="peers-reason">
-                  {peersBlank}
-                </p>
+                        </thead>
+                        <tbody>
+                          {sortPeerRows(peersBlock.rows, peerSort).map((row) => {
+                            const isCurrent = row.current === true;
+                            const isDash = Boolean(row.missing);
+                            const cells = sectorCells(row);
+                            return (
+                              <tr
+                                key={`${row.ticker}-${isCurrent ? 'current' : 'peer'}`}
+                                data-testid="peer-row"
+                                data-current={isCurrent ? 'true' : 'false'}
+                                data-dash={isDash ? 'true' : 'false'}
+                                aria-current={isCurrent ? 'true' : undefined}
+                                className={
+                                  isCurrent
+                                    ? 'bg-zinc-800 font-semibold'
+                                    : 'bg-canvas'
+                                }
+                              >
+                                <td
+                                  className={`py-2 sm:py-3 px-2 whitespace-normal max-w-[16rem] sm:max-w-xs sticky left-0 z-10 ${
+                                    isCurrent ? 'bg-zinc-800' : 'bg-canvas'
+                                  }`}
+                                >
+                                  <Link
+                                    href={`/${row.ticker}`}
+                                    data-testid="peer-link"
+                                    title={row.name ?? undefined}
+                                    className={`underline underline-offset-4 hover:text-white ${
+                                      isCurrent ? 'text-white' : 'text-zinc-200'
+                                    }`}
+                                  >
+                                    {row.ticker}
+                                  </Link>
+                                </td>
+                                {cells.map((text, i) => {
+                                  if (i === OE_YIELD_CELL_INDEX) {
+                                    return (
+                                      <td
+                                        key="OE yield"
+                                        className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                      >
+                                        <span data-testid="peer-oe-yield">
+                                          {text}
+                                          {row.oe_yield != null && row.oe_basis_note ? (
+                                            <span className="ml-1 text-xs text-zinc-500">{row.oe_basis_note}</span>
+                                          ) : null}
+                                        </span>
+                                      </td>
+                                    );
+                                  }
+                                  if (i === PRICE_CELL_INDEX) {
+                                    const cell = priceCell(row);
+                                    return (
+                                      <td
+                                        key="Price"
+                                        className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                      >
+                                        <span data-testid="peer-price" title={cell.title ?? undefined}>
+                                          {cell.amount}
+                                          {cell.asOf ? (
+                                            <span className="ml-1 text-xs text-zinc-500">{cell.asOf}</span>
+                                          ) : null}
+                                        </span>
+                                      </td>
+                                    );
+                                  }
+                                  if (i !== DEBT_CELL_INDEX) {
+                                    return (
+                                      <td
+                                        key={SECTOR_TABLE_HEADERS[i + 1]}
+                                        className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                      >
+                                        {text}
+                                      </td>
+                                    );
+                                  }
+                                  const { title } = debtCell(row);
+                                  return (
+                                    <td
+                                      key="de"
+                                      className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                    >
+                                      <span
+                                        data-testid="peer-de"
+                                        title={title ?? undefined}
+                                        className={
+                                          title
+                                            ? 'cursor-help underline decoration-dotted underline-offset-4'
+                                            : undefined
+                                        }
+                                      >
+                                        {text}
+                                      </span>
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm sm:text-base">
+                      {peersBlock.peers.map((peer) => (
+                        <li key={peer.ticker}>
+                          <Link
+                            href={`/${peer.ticker}`}
+                            data-testid="peer-link"
+                            title={peer.name ?? undefined}
+                            className="underline underline-offset-4 text-zinc-200 hover:text-white"
+                          >
+                            {peer.ticker}
+                          </Link>
+                          {peerRevenue(peer) ? (
+                            <span className="ml-1 text-zinc-500 text-xs sm:text-sm" data-testid="peer-revenue">
+                              {peerRevenue(peer)}
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                      {peersExtra ? <li className="text-zinc-500">{peersExtra}</li> : null}
+                    </ul>
+                  )}
+                  {peersBlank ? (
+                    <p className="text-sm text-zinc-500" data-testid="peers-reason">
+                      {peersBlank}
+                    </p>
+                  ) : null}
+                </>
               ) : null}
             </section>
           ) : null}
@@ -886,6 +954,8 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
                 subIndustry: ready.classification.industry ?? null,
                 sector: ready.classification.sector ?? null,
               })}
+              open={openSections.has(SECTOR_SECTION)}
+              onToggle={toggleSection}
             />
           ) : null}
         </Card>

@@ -473,6 +473,12 @@ async function assertHealthy(page, bag, width, opts = {}) {
   if (clipped) throw new Error(clipped);
 }
 
+/** Analyze sections start collapsed (#314); open them before reading rows. */
+async function expandSections(page) {
+  const expandAll = page.locator('[data-testid="sections-expand-all"]');
+  if ((await expandAll.count()) > 0) await expandAll.first().click();
+}
+
 async function waitForMetrics(page, timeoutMs, bag) {
   const started = Date.now();
   let heading = '';
@@ -497,6 +503,7 @@ async function waitForMetrics(page, timeoutMs, bag) {
   const alertErr = await readAlertError(page, {});
   if (alertErr) throw alertErr;
   if (!/·|Apple/.test(heading)) throw new Error('company name is missing');
+  await expandSections(page);
   const metricsTable = page.locator('table').first();
   if ((await metricsTable.count()) < 1) throw new Error('metrics table is missing');
   const cells = await metricsTable.locator('tr td:not(:first-child)').allTextContents();
@@ -1072,6 +1079,7 @@ if (require.main === module) (async () => {
       });
       await submitTicker(page, ticker);
       await page.waitForSelector('[data-testid="analyze-wait-status"]', { timeout: 5000 });
+      await expandSections(page);
       const waitTable = await readWaitingTable(page, '[data-testid="analyze-wait-status"]');
       const waitHtml = await page.content();
       fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);

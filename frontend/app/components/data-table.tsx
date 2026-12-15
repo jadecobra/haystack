@@ -3,10 +3,13 @@
 import * as React from "react";
 import { cellDelayMs } from "../../lib/tableAnimation";
 import { cn } from "../utils/cn";
+import { DisclosureButton } from "./disclosure-button";
 
 export type DataTableGroupRow = {
   kind: "group";
   title: string;
+  id?: string;
+  open?: boolean;
 };
 
 export type DataTableDataRow = {
@@ -22,6 +25,7 @@ export interface DataTableProps {
   headers: React.ReactNode[];
   loading?: boolean;
   rows: DataTableRow[];
+  onToggleGroup?: (id: string) => void;
 }
 
 const DataTable = ({
@@ -30,6 +34,7 @@ const DataTable = ({
   headers,
   loading = false,
   rows,
+  onToggleGroup,
 }: DataTableProps) => {
   const [prevLoading, setPrevLoading] = React.useState(loading);
   const [revealOnReady, setRevealOnReady] = React.useState(false);
@@ -47,7 +52,14 @@ const DataTable = ({
   const headerBg = framed ? "bg-surface" : "bg-canvas";
 
   const indexedRows: Array<
-    | { kind: "group"; title: string; isFirstGroup: boolean; rowIndex: number }
+    | {
+        kind: "group";
+        title: string;
+        id?: string;
+        open?: boolean;
+        isFirstGroup: boolean;
+        rowIndex: number;
+      }
     | { kind: "data"; cells: React.ReactNode[]; dataIndex: number; rowIndex: number }
   > = [];
   let seenGroup = false;
@@ -58,6 +70,8 @@ const DataTable = ({
       indexedRows.push({
         kind: "group",
         title: row.title,
+        id: row.id,
+        open: row.open,
         isFirstGroup: !seenGroup,
         rowIndex,
       });
@@ -115,7 +129,18 @@ const DataTable = ({
                       !entry.isFirstGroup && "pt-5 sm:pt-6"
                     )}
                   >
-                    {entry.title}
+                    {onToggleGroup && entry.id ? (
+                      <DisclosureButton
+                        sectionId={entry.id}
+                        open={entry.open ?? false}
+                        onToggle={onToggleGroup}
+                        className="sticky left-2"
+                      >
+                        {entry.title}
+                      </DisclosureButton>
+                    ) : (
+                      entry.title
+                    )}
                   </th>
                 </tr>
               );
