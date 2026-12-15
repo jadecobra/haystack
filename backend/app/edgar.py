@@ -10,15 +10,16 @@ import json
 import logging
 import math
 import os
+import sys
 import threading
 import time
 from collections import OrderedDict, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, KeysView
 from concurrent.futures import Future
 from datetime import date, timedelta
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -56,10 +57,168 @@ _MAX_RPS = 8.0
 _MIN_INTERVAL = 1.0 / _MAX_RPS
 
 _lock = threading.Lock()
+_rate_lock = threading.Lock()
 _last_request_ts = 0.0
-# Companyfacts JSON is about 10–12 MB. 24 entries stay well under the 512 MB host.
-_MEM_CACHE_MAX = 24
-_mem_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+_MEM_CACHE_BYTES_ENV = "HAYSTACK_COMPANYFACTS_CACHE_MAX_BYTES"
+# Cap estimated Python heap at 96 MiB on 512 MB hosts (#308).
+_MEM_CACHE_DEFAULT_HEAP_BYTES = 96 * 1024 * 1024
+
+
+def _parse_mem_cache_max_bytes(raw: str | None) -> int:
+    if raw is None or not raw.strip():
+        return _MEM_CACHE_DEFAULT_HEAP_BYTES
+    try:
+        value = int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(
+            f"{_MEM_CACHE_BYTES_ENV} must be a non-negative integer, got {raw!r}"
+        ) from exc
+    if value < 0:
+        raise ValueError(
+            f"{_MEM_CACHE_BYTES_ENV} must be a non-negative integer, got {raw!r}"
+        )
+    return value
+
+
+def _mem_cache_max_bytes() -> int:
+    return _parse_mem_cache_max_bytes(os.environ.get(_MEM_CACHE_BYTES_ENV))
+
+
+def _estimate_payload_bytes(payload: Any) -> int:
+    total = 0
+    seen: set[int] = set()
+    stack: list[Any] = [payload]
+    while stack:
+        obj = stack.pop()
+        if isinstance(obj, (dict, list, tuple, set, frozenset)):
+            obj_id = id(obj)
+            if obj_id in seen:
+                continue
+            seen.add(obj_id)
+            total += sys.getsizeof(obj)
+            if isinstance(obj, dict):
+                stack.extend(obj.values())
+            else:
+                stack.extend(obj)
+        else:
+            total += sys.getsizeof(obj)
+    return total
+
+
+class _MemCacheEntry(NamedTuple):
+    stored_at: float
+    payload: dict[str, Any]
+    size_bytes: int
+
+
+class _CompanyfactsMemCache:
+    def __init__(
+        self,
+        max_bytes: int | None = None,
+        ttl_s: float = _CACHE_TTL_S,
+        size_fn: Callable[[Any], int] = _estimate_payload_bytes,
+    ) -> None:
+        if max_bytes is not None and max_bytes < 0:
+            raise ValueError(f"max_bytes must be >= 0, got {max_bytes}")
+        self._fixed_max_bytes: int | None = max_bytes
+        self.ttl_s = ttl_s
+        self.size_fn = size_fn
+        self._entries: OrderedDict[str, _MemCacheEntry] = OrderedDict()
+        self._total_bytes = 0
+
+    @property
+    def max_bytes(self) -> int:
+        if self._fixed_max_bytes is not None:
+            return self._fixed_max_bytes
+        return _mem_cache_max_bytes()
+
+    @property
+    def total_bytes(self) -> int:
+        return self._total_bytes
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._entries
+
+    def keys(self) -> KeysView[str]:
+        return self._entries.keys()
+
+    def measure(self, payload: Any) -> int:
+        size_bytes = self.size_fn(payload)
+        if size_bytes < 0:
+            raise ValueError(f"size_bytes must be >= 0, got {size_bytes}")
+        return size_bytes
+
+    def _drop(self, key: str) -> None:
+        entry = self._entries.pop(key, None)
+        if entry is not None:
+            self._total_bytes -= entry.size_bytes
+
+    def _purge_expired(self, now: float) -> None:
+        expired = [
+            key
+            for key, entry in self._entries.items()
+            if now - entry.stored_at >= self.ttl_s
+        ]
+        for key in expired:
+            self._drop(key)
+
+    def _trim_to_budget(self, budget: int) -> None:
+        while self._entries and self._total_bytes > budget:
+            _oldest_key, oldest_entry = self._entries.popitem(last=False)
+            self._total_bytes -= oldest_entry.size_bytes
+
+    def get(self, key: str, now: float | None = None) -> dict[str, Any] | None:
+        budget = self.max_bytes
+        if budget == 0:
+            self.clear()
+            return None
+        current = time.time() if now is None else now
+        self._purge_expired(current)
+        self._trim_to_budget(budget)
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        self._entries.move_to_end(key)
+        return entry.payload
+
+    def put(
+        self,
+        key: str,
+        payload: dict[str, Any],
+        now: float | None = None,
+        *,
+        size_bytes: int | None = None,
+    ) -> bool:
+        if size_bytes is not None and size_bytes < 0:
+            raise ValueError(f"size_bytes must be >= 0, got {size_bytes}")
+        budget = self.max_bytes
+        if budget == 0:
+            self.clear()
+            return False
+
+        resolved_bytes = self.measure(payload) if size_bytes is None else size_bytes
+        stored_at = time.time() if now is None else now
+        self._purge_expired(stored_at)
+        self._drop(key)
+
+        if resolved_bytes > budget:
+            self._trim_to_budget(budget)
+            return False
+
+        self._entries[key] = _MemCacheEntry(stored_at, payload, resolved_bytes)
+        self._total_bytes += resolved_bytes
+        self._trim_to_budget(budget)
+        return True
+
+    def clear(self) -> None:
+        self._entries.clear()
+        self._total_bytes = 0
+
+
+_mem_cache = _CompanyfactsMemCache()
 _inflight: dict[str, Future] = {}
 _ticker_map_inflight: Future[dict[str, str]] | None = None
 _identity_set = False
@@ -95,7 +254,7 @@ def _ensure_identity() -> None:
 
 def _rate_gate() -> None:
     global _last_request_ts
-    with _lock:
+    with _rate_lock:
         now = time.monotonic()
         wait = _MIN_INTERVAL - (now - _last_request_ts)
         if wait > 0:
@@ -231,43 +390,6 @@ def _fetch_companyfacts_uncached(cik: str) -> dict[str, Any]:
     return _http_get_json(url)
 
 
-def _purge_expired_mem(now: float) -> None:
-    """Drop TTL-expired companyfacts entries. Caller holds ``_lock``."""
-    expired = [
-        key
-        for key, (stored_at, _payload) in _mem_cache.items()
-        if now - stored_at >= _CACHE_TTL_S
-    ]
-    for key in expired:
-        _mem_cache.pop(key, None)
-
-
-def _mem_cache_get(key: str, now: float) -> dict[str, Any] | None:
-    """Return a fresh payload, or None after dropping expired entries.
-
-    A hit moves to the newest side of the LRU. Caller holds ``_lock``.
-    """
-    _purge_expired_mem(now)
-    hit = _mem_cache.get(key)
-    if hit is None:
-        return None
-    _mem_cache.move_to_end(key)
-    return hit[1]
-
-
-def _mem_cache_put(key: str, payload: dict[str, Any], now: float | None = None) -> None:
-    """Store a payload, drop expired entries, then evict the oldest over the cap.
-
-    Caller holds ``_lock``. ``now`` is for tests; production uses ``time.time()``.
-    """
-    stored_at = time.time() if now is None else now
-    _purge_expired_mem(stored_at)
-    _mem_cache[key] = (stored_at, payload)
-    _mem_cache.move_to_end(key)
-    while len(_mem_cache) > _MEM_CACHE_MAX:
-        _mem_cache.popitem(last=False)
-
-
 def clear_mem_cache() -> None:
     """Clear the in-memory companyfacts cache."""
     with _lock:
@@ -288,7 +410,7 @@ def fetch_companyfacts(
     key = _cik_pad(cik)
     now = time.time()
     with _lock:
-        hit = _mem_cache_get(key, now)
+        hit = _mem_cache.get(key, now)
         if hit is not None:
             if meta is not None:
                 meta["cache_source"] = "mem"
@@ -310,18 +432,19 @@ def fetch_companyfacts(
     try:
         disk = _read_disk_cache(key)
         if disk is not None:
-            with _lock:
-                _mem_cache_put(key, disk)
-            source = "disk"
-            future.set_result((disk, source))
-            if meta is not None:
-                meta["cache_source"] = source
-            return disk
-        payload = _fetch_companyfacts_uncached(key)
-        _write_disk_cache(key, payload)
+            payload, source = disk, "disk"
+        else:
+            payload = _fetch_companyfacts_uncached(key)
+            _write_disk_cache(key, payload)
+            source = "network"
+        cache = _mem_cache
+        budget = cache.max_bytes
+        size_bytes = cache.measure(payload) if budget > 0 else 0
         with _lock:
-            _mem_cache_put(key, payload)
-        source = "network"
+            if _mem_cache is cache:
+                _mem_cache.put(key, payload, size_bytes=size_bytes)
+            else:
+                _mem_cache.put(key, payload)
         future.set_result((payload, source))
         if meta is not None:
             meta["cache_source"] = source
