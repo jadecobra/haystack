@@ -51,6 +51,7 @@ import {
 } from '../lib/analyzeFlow';
 import Link from 'next/link';
 import { LOCKED_GROUPS, type LockedGroup as MetricGroup } from '../lib/locked-groups';
+import { OPEN_GROUPS_PARAM, openGroupsQuery, parseOpenGroups } from '../lib/metricGroups';
 
 import {
   startTransition,
@@ -276,8 +277,12 @@ function buildTableRows(args: {
   rows: MetricRow[] | null;
   treasuryLabel?: string;
   dgs30Line?: string | null;
-}): Array<{ kind: 'group'; title: string } | { kind: 'data'; cells: ReactNode[] }> {
-  const { groups, years, rows, treasuryLabel, dgs30Line } = args;
+  openGroups: ReadonlySet<string>;
+}): Array<
+  | { kind: 'group'; id: string; title: string; open: boolean }
+  | { kind: 'data'; cells: ReactNode[] }
+> {
+  const { groups, years, rows, treasuryLabel, dgs30Line, openGroups } = args;
   const byMetric = rows ? new Map(rows.map((row) => [row.metric, row])) : null;
   const effectiveGroups =
     groups.length > 0
@@ -287,14 +292,16 @@ function buildTableRows(args: {
         : [];
 
   const tableRows: Array<
-    | { kind: 'group'; title: string }
+    | { kind: 'group'; id: string; title: string; open: boolean }
     | { kind: 'data'; cells: ReactNode[] }
   > = [];
 
   for (const group of effectiveGroups) {
+    const open = !group.title || openGroups.has(group.id);
     if (group.title) {
-      tableRows.push({ kind: 'group', title: group.title });
+      tableRows.push({ kind: 'group', id: group.id, title: group.title, open });
     }
+    if (!open) continue;
     for (const label of group.labels) {
       const row = byMetric?.get(label);
       const metricLabel =
@@ -334,8 +341,17 @@ function syncSharePath(symbol: string) {
   const path = `/${symbol}`;
   // Exact path so /aapl normalizes to /AAPL in the address bar.
   if (window.location.pathname === path) return;
-  window.history.replaceState(window.history.state, '', path);
+  window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
 }
+
+function syncOpenGroupsQuery(value: string | null) {
+  const url = new URL(window.location.href);
+  if (value === null) url.searchParams.delete(OPEN_GROUPS_PARAM);
+  else url.searchParams.set(OPEN_GROUPS_PARAM, value);
+  window.history.replaceState(window.history.state, '', url);
+}
+
+const GROUP_IDS = LOCKED_GROUPS.map((group) => group.id);
 
 async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
   for (const slug of ['sp1500-oe-yield', 'sp500-oe-yield']) {
@@ -353,9 +369,10 @@ async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
 
 type AnalyzePageProps = {
   initialTicker?: string;
+  initialOpenGroups?: string | null;
 };
 
-export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
+export function AnalyzePage({ initialTicker, initialOpenGroups }: AnalyzePageProps) {
   const seeded = initialTicker
     ? normalizeTickerSegment(initialTicker) ?? ''
     : '';
@@ -369,6 +386,20 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
   const view = flow.view;
 
   const [peerSort, setPeerSort] = useState<PeerSortKey>('oe_yield');
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() =>
+    parseOpenGroups(initialOpenGroups, GROUP_IDS),
+  );
+  const applyOpenGroups = (next: ReadonlySet<string>) => {
+    setOpenGroups(next);
+    syncOpenGroupsQuery(openGroupsQuery(next, GROUP_IDS));
+  };
+  const toggleGroup = (id: string) => {
+    const next = new Set(openGroups);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    applyOpenGroups(next);
+  };
+  const allGroupsOpen = GROUP_IDS.every((id) => openGroups.has(id));
   const [sectorSnap, setSectorSnap] = useState<SectorSnapshot | null>(null);
   const yearsCacheRef = useRef<string[]>([]);
   const analyzeAbortRef = useRef<AbortController | null>(null);
@@ -557,6 +588,7 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
           rows: ready?.rows ?? null,
           treasuryLabel: ready?.treasury_label,
           dgs30Line,
+          openGroups,
         })
       : [];
 
@@ -694,7 +726,22 @@ export function AnalyzePage({ initialTicker }: AnalyzePageProps) {
               {WAIT_STATUS}
             </p>
           )}
-          <DataTable headers={headers} rows={rows} loading={view.kind === 'waiting'} />
+          <div className="mb-2 flex justify-end">
+            <button
+              type="button"
+              data-testid="metric-groups-expand-all"
+              onClick={() => applyOpenGroups(new Set(allGroupsOpen ? [] : GROUP_IDS))}
+              className="text-sm text-zinc-400 hover:text-zinc-100"
+            >
+              {allGroupsOpen ? 'Collapse all' : 'Expand all'}
+            </button>
+          </div>
+          <DataTable
+            headers={headers}
+            rows={rows}
+            loading={view.kind === 'waiting'}
+            onToggleGroup={toggleGroup}
+          />
           {peersTitle && peersBlock ? (
             <section className="mt-6" data-testid="peers-section">
               <h3 className="text-base sm:text-lg text-zinc-300 mb-1">{peersTitle}</h3>
