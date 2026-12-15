@@ -47,10 +47,7 @@ jobs:
       - name: Typecheck (mypy)
         run: uv run mypy app/ tests/
       # Required-check bridge: checks from workflow_dispatch runs never satisfy
-      # branch protection (GitHub only evaluates push/pull_request-type job
-      # checks). The nightly screen job lands GITHUB_TOKEN commits that can't
-      # fire push/pull_request, so on dispatch only, after this job's tests
-      # passed, post a commit status with the same required context name.
+      # branch protection (GitHub only evaluates push/pull_request-type job checks).
       - name: Report backend status (workflow_dispatch only)
         if: github.event_name == 'workflow_dispatch'
         working-directory: .
@@ -104,10 +101,7 @@ jobs:
         # Warnings (the logo <img>) don't fail; errors do.
         run: pnpm run lint
       # Required-check bridge: checks from workflow_dispatch runs never satisfy
-      # branch protection (GitHub only evaluates push/pull_request-type job
-      # checks). The nightly screen job lands GITHUB_TOKEN commits that can't
-      # fire push/pull_request, so on dispatch only, after this job's tests
-      # passed, post a commit status with the same required context name.
+      # branch protection (GitHub only evaluates push/pull_request-type job checks).
       - name: Report frontend status (workflow_dispatch only)
         if: github.event_name == 'workflow_dispatch'
         working-directory: .
