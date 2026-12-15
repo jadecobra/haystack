@@ -820,11 +820,12 @@ class Sp1500ScreenTests(unittest.TestCase):
             self.assertTrue(all(r == {"AAPL": "320193"} for r in results))
             self.assertFalse(cache_file.with_suffix(".tmp").exists())
 
-        edgar._mem_cache["0000320193"] = (1.0, {"entityName": "Apple"})
+        self.assertTrue(edgar._mem_cache.put("0000320193", {"entityName": "Apple"}, now=1.0))
         quote._mem["AAPL"] = (1.0, {"price": 100.0})
         edgar.clear_mem_cache()
         quote.clear_mem_cache()
         self.assertEqual(len(edgar._mem_cache), 0)
+        self.assertEqual(edgar._mem_cache.total_bytes, 0)
         self.assertEqual(len(quote._mem), 0)
 
     def test_with_gics_stamps_sic_names_from_sic_peers(self):
