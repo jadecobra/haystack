@@ -372,9 +372,11 @@ async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
 type AnalyzePageProps = {
   initialTicker?: string;
   initialOpenSections?: string | null;
+  /** Server-rendered screen summary (#321); lands in the first HTML response. */
+  seoSummary?: ReactNode;
 };
 
-export function AnalyzePage({ initialTicker, initialOpenSections }: AnalyzePageProps) {
+export function AnalyzePage({ initialTicker, initialOpenSections, seoSummary }: AnalyzePageProps) {
   const seeded = initialTicker
     ? normalizeTickerSegment(initialTicker) ?? ''
     : '';
@@ -653,6 +655,8 @@ export function AnalyzePage({ initialTicker, initialOpenSections }: AnalyzePageP
           Analyze
         </Button>
       </div>
+
+      {seoSummary}
 
       {errorMessage && (
         <p className="text-danger mb-8" role="alert">
