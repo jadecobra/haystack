@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { DataTable } from "./components";
+import { DataTable, DisclosureButton } from "./components";
 import {
   DEBT_CELL_INDEX,
   OE_YIELD_CELL_INDEX,
@@ -68,7 +68,15 @@ function renderOeYieldCell(row: SectorRow, text: string, testId: string) {
   );
 }
 
-export function SectorTable({ data }: { data: SectorTableData }) {
+export function SectorTable({
+  data,
+  open = true,
+  onToggle,
+}: {
+  data: SectorTableData;
+  open?: boolean;
+  onToggle?: (id: string) => void;
+}) {
   const [sortKey, setSortKey] = useState<PeerSortKey>("oe_yield");
   const [userScope, setUserScope] = useState<SectorScope | null>(null);
 
@@ -175,20 +183,30 @@ export function SectorTable({ data }: { data: SectorTableData }) {
     <section className="mt-6 text-left" data-testid="sector-table" data-level={group.level}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
         <h3 className="text-base sm:text-lg text-zinc-300" data-testid="sector-table-heading">
-          {sectorTableHeading(data.kind, group, effectiveScope)}
+          {onToggle ? (
+            <DisclosureButton sectionId="sector" open={open} onToggle={onToggle}>
+              {sectorTableHeading(data.kind, group, effectiveScope)}
+            </DisclosureButton>
+          ) : (
+            sectorTableHeading(data.kind, group, effectiveScope)
+          )}
         </h3>
-        {scopeToggle}
+        {open ? scopeToggle : null}
       </div>
-      <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-note">
-        {sectorTableNote(group, data.priceAsOf)}
-        {widen ? <> · {widen}</> : null}
-      </p>
-      {ownMissingNote ? (
-        <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-own-missing">
-          {ownMissingNote}
-        </p>
+      {open ? (
+        <>
+          <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-note">
+            {sectorTableNote(group, data.priceAsOf)}
+            {widen ? <> · {widen}</> : null}
+          </p>
+          {ownMissingNote ? (
+            <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-own-missing">
+              {ownMissingNote}
+            </p>
+          ) : null}
+          <DataTable headers={headers} rows={rows} />
+        </>
       ) : null}
-      <DataTable headers={headers} rows={rows} />
     </section>
   );
 }

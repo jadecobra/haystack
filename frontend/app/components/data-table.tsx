@@ -3,6 +3,7 @@
 import * as React from "react";
 import { cellDelayMs } from "../../lib/tableAnimation";
 import { cn } from "../utils/cn";
+import { DisclosureButton } from "./disclosure-button";
 
 export type DataTableGroupRow = {
   kind: "group";
@@ -118,7 +119,6 @@ const DataTable = ({
         <tbody>
           {indexedRows.map((entry) => {
             if (entry.kind === "group") {
-              const groupId = entry.id;
               return (
                 <tr key={`group-${entry.rowIndex}`} className="bg-surface">
                   <th
@@ -129,26 +129,15 @@ const DataTable = ({
                       !entry.isFirstGroup && "pt-5 sm:pt-6"
                     )}
                   >
-                    {onToggleGroup && groupId ? (
-                      <button
-                        type="button"
-                        aria-expanded={entry.open ?? false}
-                        data-testid="metric-group-toggle"
-                        data-group-id={groupId}
-                        onClick={() => onToggleGroup(groupId)}
-                        className="sticky left-2 inline-flex items-center gap-2 text-left hover:text-white"
+                    {onToggleGroup && entry.id ? (
+                      <DisclosureButton
+                        sectionId={entry.id}
+                        open={entry.open ?? false}
+                        onToggle={onToggleGroup}
+                        className="sticky left-2"
                       >
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "inline-block text-zinc-500 transition-transform",
-                            entry.open && "rotate-90"
-                          )}
-                        >
-                          ▸
-                        </span>
                         {entry.title}
-                      </button>
+                      </DisclosureButton>
                     ) : (
                       entry.title
                     )}

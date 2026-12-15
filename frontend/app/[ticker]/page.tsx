@@ -80,7 +80,7 @@ export default async function TickerPage({ params, searchParams }: PageProps) {
     <AnalyzePage
       key={symbol}
       initialTicker={symbol}
-      initialOpenGroups={typeof open === 'string' ? open : null}
+      initialOpenSections={typeof open === 'string' ? open : null}
     />
   );
 }
