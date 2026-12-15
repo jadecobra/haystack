@@ -7,6 +7,8 @@ import { cn } from "../utils/cn";
 export type DataTableGroupRow = {
   kind: "group";
   title: string;
+  id?: string;
+  open?: boolean;
 };
 
 export type DataTableDataRow = {
@@ -22,6 +24,7 @@ export interface DataTableProps {
   headers: React.ReactNode[];
   loading?: boolean;
   rows: DataTableRow[];
+  onToggleGroup?: (id: string) => void;
 }
 
 const DataTable = ({
@@ -30,6 +33,7 @@ const DataTable = ({
   headers,
   loading = false,
   rows,
+  onToggleGroup,
 }: DataTableProps) => {
   const [prevLoading, setPrevLoading] = React.useState(loading);
   const [revealOnReady, setRevealOnReady] = React.useState(false);
@@ -47,7 +51,14 @@ const DataTable = ({
   const headerBg = framed ? "bg-surface" : "bg-canvas";
 
   const indexedRows: Array<
-    | { kind: "group"; title: string; isFirstGroup: boolean; rowIndex: number }
+    | {
+        kind: "group";
+        title: string;
+        id?: string;
+        open?: boolean;
+        isFirstGroup: boolean;
+        rowIndex: number;
+      }
     | { kind: "data"; cells: React.ReactNode[]; dataIndex: number; rowIndex: number }
   > = [];
   let seenGroup = false;
@@ -58,6 +69,8 @@ const DataTable = ({
       indexedRows.push({
         kind: "group",
         title: row.title,
+        id: row.id,
+        open: row.open,
         isFirstGroup: !seenGroup,
         rowIndex,
       });
@@ -105,6 +118,7 @@ const DataTable = ({
         <tbody>
           {indexedRows.map((entry) => {
             if (entry.kind === "group") {
+              const groupId = entry.id;
               return (
                 <tr key={`group-${entry.rowIndex}`} className="bg-surface">
                   <th
@@ -115,7 +129,29 @@ const DataTable = ({
                       !entry.isFirstGroup && "pt-5 sm:pt-6"
                     )}
                   >
-                    {entry.title}
+                    {onToggleGroup && groupId ? (
+                      <button
+                        type="button"
+                        aria-expanded={entry.open ?? false}
+                        data-testid="metric-group-toggle"
+                        data-group-id={groupId}
+                        onClick={() => onToggleGroup(groupId)}
+                        className="sticky left-2 inline-flex items-center gap-2 text-left hover:text-white"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "inline-block text-zinc-500 transition-transform",
+                            entry.open && "rotate-90"
+                          )}
+                        >
+                          ▸
+                        </span>
+                        {entry.title}
+                      </button>
+                    ) : (
+                      entry.title
+                    )}
                   </th>
                 </tr>
               );
