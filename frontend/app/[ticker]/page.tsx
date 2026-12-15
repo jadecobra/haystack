@@ -3,6 +3,27 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { AnalyzePage } from '../analyze-page';
 import { companyNameFromScreen } from '../utils/screen-name';
 import { normalizeTickerSegment } from '../utils/ticker';
+import snapshot from '../../public/screen/sp1500-oe-yield.json';
+import { tickerSeoSentence, tickerSeoSummary } from '@/lib/tickerSeo';
+
+/** Plain-text summary from the bundled screen file; no backend call (#321). */
+function TickerSeoSummary({ symbol }: { symbol: string }) {
+  const summary = tickerSeoSummary(snapshot.rows, symbol);
+  if (!summary) return null;
+  const facts = [summary.sector, summary.indexLabel].filter(Boolean).join(' · ');
+  return (
+    <section
+      className="mx-auto mb-8 w-full max-w-4xl text-left text-sm sm:text-base text-zinc-300"
+      data-testid="ticker-seo-summary"
+    >
+      <h2 className="text-lg sm:text-xl font-semibold text-zinc-100">
+        {summary.name} ({summary.ticker})
+      </h2>
+      {facts ? <p className="text-zinc-400">{facts}</p> : null}
+      <p>{tickerSeoSentence(summary)}</p>
+    </section>
+  );
+}
 
 type PageProps = {
   params: Promise<{ ticker: string }>;
@@ -80,6 +101,7 @@ export default async function TickerPage({ params, searchParams }: PageProps) {
     <AnalyzePage
       key={symbol}
       initialTicker={symbol}
+      seoSummary={<TickerSeoSummary symbol={symbol} />}
       initialOpenSections={typeof open === 'string' ? open : null}
     />
   );
