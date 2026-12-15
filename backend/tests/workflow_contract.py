@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIR = ROOT / ".github" / "workflows"
 
 BLOCK_HDR = re.compile(r"^([|>])(?:([+-])(\d+)?|(\d+)([+-])?)?$")
-GHA_EXPR_RE = re.compile(r"\$\{\{(?:'(?:''|[^'])*'|[^'}]|}(?!}))*\}\}")
 VAR_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
 VAR_TOKEN_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
 TOKEN_CRED_RE = re.compile(r"x-access-token:|github\.token|GITHUB_TOKEN", re.IGNORECASE)
@@ -378,8 +377,18 @@ def _scan_balanced_span(text: str, pos: int, open_ch: str, close_ch: str) -> int
 def _scan_dollar_span(text: str, pos: int) -> int:
     n = len(text)
     if text[pos : pos + 3] == "${{":
-        match = GHA_EXPR_RE.match(text, pos)
-        return match.end() if match is not None else n
+        i, in_sq = pos + 3, False
+        while i < n:
+            if in_sq and text[i : i + 2] == "''":
+                i += 2
+            elif text[i] == "'":
+                in_sq = not in_sq
+                i += 1
+            elif not in_sq and text[i : i + 2] == "}}":
+                return i + 2
+            else:
+                i += 1
+        return n
     if pos + 1 < n and text[pos : pos + 2] in ("$(", "${"):
         open_ch = text[pos + 1]
         return _scan_balanced_span(text, pos + 2, open_ch, ")" if open_ch == "(" else "}")

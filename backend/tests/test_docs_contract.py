@@ -227,6 +227,8 @@ class TestDocsContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_yaml_document("on: { push: [main }")
         self.assertEqual(shell_words('echo "a b" \'c\''), ["echo", "a b", "c"])
+        long_gha_expr = "${{{{''" + "'" * 10000
+        self.assertEqual(shell_words(f"vercel pull --token {long_gha_expr}"), ["vercel", "pull", "--token", long_gha_expr])
 
         def v_wf(body: str, hdr: str = "") -> str:
             return f"jobs:\n  deploy-frontend:\n{hdr}    steps:\n{body}"
@@ -234,6 +236,16 @@ class TestDocsContract(unittest.TestCase):
         v_seq = "          vercel pull\n          vercel build --prod\n          vercel deploy --prebuilt --prod"
         vercel_cases = (
             ("valid-basic", v_wf(f"      - run: |\n{v_seq}"), True),
+            (
+                "valid-gha-expr",
+                v_wf(
+                    "      - run: |\n"
+                    "          vercel pull --token ${{ 'a''b}} && cd frontend' }}\n"
+                    "          vercel build --prod\n"
+                    "          vercel deploy --prebuilt --prod"
+                ),
+                True,
+            ),
             (
                 "valid-subshell",
                 v_wf(
