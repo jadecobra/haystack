@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$SELF_DIR/../.." && pwd)"
+VALIDATOR="$ROOT_DIR/scripts/gh_template_check.py"
+
+resolve_real_gh() {
+  local IFS=":"
+  local dir
+  for dir in $PATH; do
+    [ -z "$dir" ] && continue
+    local resolved
+    resolved="$(cd "$dir" 2>/dev/null && pwd || true)"
+    [ "$resolved" = "$SELF_DIR" ] && continue
+    if [ -x "$dir/gh" ]; then
+      printf '%s\n' "$dir/gh"
+      return 0
+    fi
+  done
+  echo "gh wrapper: could not find real gh binary on PATH" >&2
+  return 1
+}
+
+REAL_GH="$(resolve_real_gh)"
+
+cmd="${1:-}"
+sub="${2:-}"
+kind=""
+action=""
+if [ "$cmd" = "pr" ] && { [ "$sub" = "create" ] || [ "$sub" = "edit" ]; }; then
+  kind="pr"
+  action="$sub"
+elif [ "$cmd" = "issue" ] && { [ "$sub" = "create" ] || [ "$sub" = "edit" ]; }; then
+  kind="issue"
+  action="$sub"
+fi
+
+if [ -z "$kind" ]; then
+  exec "$REAL_GH" "$@"
+fi
+
+has_body=0
+has_fill=0
+body_val=""
+body_file=""
+title_val=""
+head_val=""
+stdin_mode=0
+
+args=("$@")
+i=2
+while [ "$i" -lt "${#args[@]}" ]; do
+  arg="${args[$i]}"
+  case "$arg" in
+    --fill|-f|--fill-first|--fill-verbose)
+      has_fill=1
+      ;;
+    --body|-b)
+      i=$((i + 1))
+      if [ "$i" -ge "${#args[@]}" ]; then
+        echo "gh wrapper: missing value for $arg" >&2
+        exit 1
+      fi
+      has_body=1
+      body_val="${args[$i]}"
+      body_file=""
+      stdin_mode=0
+      ;;
+    --body=*)
+      has_body=1
+      body_val="${arg#--body=}"
+      body_file=""
+      stdin_mode=0
+      ;;
+    -b*)
+      has_body=1
+      body_val="${arg#-b}"
+      body_file=""
+      stdin_mode=0
+      ;;
+    --body-file|-F)
+      i=$((i + 1))
+      if [ "$i" -ge "${#args[@]}" ]; then
+        echo "gh wrapper: missing value for $arg" >&2
+        exit 1
+      fi
+      has_body=1
+      body_file="${args[$i]}"
+      body_val=""
+      [ "$body_file" = "-" ] && stdin_mode=1 || stdin_mode=0
+      ;;
+    --body-file=*)
+      has_body=1
+      body_file="${arg#--body-file=}"
+      body_val=""
+      [ "$body_file" = "-" ] && stdin_mode=1 || stdin_mode=0
+      ;;
+    -F*)
+      has_body=1
+      body_file="${arg#-F}"
+      body_val=""
+      [ "$body_file" = "-" ] && stdin_mode=1 || stdin_mode=0
+      ;;
+    --title|-t)
+      i=$((i + 1))
+      [ "$i" -lt "${#args[@]}" ] && title_val="${args[$i]}"
+      ;;
+    --title=*)
+      title_val="${arg#--title=}"
+      ;;
+    --head|-H)
+      i=$((i + 1))
+      [ "$i" -lt "${#args[@]}" ] && head_val="${args[$i]}"
+      ;;
+    --head=*)
+      head_val="${arg#--head=}"
+      ;;
+  esac
+  i=$((i + 1))
+done
+
+if [ "$action" = "edit" ] && [ "$has_body" -eq 0 ] && [ "$has_fill" -eq 0 ]; then
+  exec "$REAL_GH" "$@"
+fi
+
+if [ "$has_fill" -eq 1 ]; then
+  echo "gh wrapper: pass --body or --body-file matching the repo template instead of --fill" >&2
+  exit 1
+fi
+
+if [ "$has_body" -eq 0 ]; then
+  echo "gh wrapper: $cmd $action requires --body or --body-file matching the repo template" >&2
+  exit 1
+fi
+
+tmp_body=""
+cleanup() {
+  if [ -n "$tmp_body" ] && [ -f "$tmp_body" ]; then
+    rm -f "$tmp_body"
+  fi
+}
+trap cleanup EXIT
+
+check_file="$body_file"
+forward_args=("$@")
+
+if [ -n "$body_file" ]; then
+  if [ "$stdin_mode" -eq 1 ]; then
+    tmp_body="$(mktemp)"
+    cat >"$tmp_body"
+    check_file="$tmp_body"
+    forward_args=()
+    j=0
+    while [ "$j" -lt "${#args[@]}" ]; do
+      a="${args[$j]}"
+      if { [ "$a" = "--body-file" ] || [ "$a" = "-F" ]; } && [ $((j + 1)) -lt "${#args[@]}" ] && [ "${args[$((j + 1))]}" = "-" ]; then
+        forward_args+=("$a" "$tmp_body")
+        j=$((j + 2))
+        continue
+      elif [ "$a" = "--body-file=-" ]; then
+        forward_args+=("--body-file=$tmp_body")
+      elif [ "$a" = "-F-" ]; then
+        forward_args+=("-F$tmp_body")
+      else
+        forward_args+=("$a")
+      fi
+      j=$((j + 1))
+    done
+  elif [ ! -f "$check_file" ]; then
+    echo "gh wrapper: body file not found: $check_file" >&2
+    exit 1
+  fi
+else
+  tmp_body="$(mktemp)"
+  printf '%s' "$body_val" >"$tmp_body"
+  check_file="$tmp_body"
+fi
+
+if [ "$kind" = "pr" ] && [ -z "$head_val" ]; then
+  head_val="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+fi
+
+python3 "$VALIDATOR" --kind "$kind" --body-file "$check_file" --title "$title_val" --branch "$head_val"
+
+if [ "$stdin_mode" -eq 1 ]; then
+  "$REAL_GH" "${forward_args[@]}"
+  exit $?
+fi
+
+exec "$REAL_GH" "$@"
