@@ -154,6 +154,7 @@ run_mode() {
     fi
     values+=("$(printf '%s' "$line" | sed -E 's/.* longest_ms=([0-9.]+) .*/\1/')")
     mv "$artifacts/${tag}.json" "$artifacts/${tag}-${i}.json"
+    mv "$artifacts/${tag}-summary.json" "$artifacts/${tag}-${i}-summary.json"
   done
   local median
   median="$(node -e 'const {medianMs}=require(process.argv[1]);console.log(medianMs(process.argv.slice(2)))' "$here/perf-trace.cjs" "${values[@]}")"
