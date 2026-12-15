@@ -10,9 +10,6 @@
 #   Git provider integration (#21). deploy-api calls the hook instead.
 #
 # Set BACKEND_ORIGIN (Render API URL) in the Vercel project env, not here.
-# GITHUB_TOKEN pushes (nightly screen, Dependabot auto-merge) don't fire
-# `push`; the nightly dispatches this workflow and deploy-catchup.yml
-# dispatches it for any main head that never got a deploy run.
 
 name: Deploy website
 
