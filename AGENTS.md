@@ -15,6 +15,8 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 - `.github/workflows/` defines CI, Vercel and Render deploys, click-through checks, and scheduled data refreshes.
 - `scripts/click-through/` holds Playwright suites run in PR CI and post-deploy checks.
 - `.cursor/skills/verify-haystack/` holds the isolated local verification harness (`launch`, `doctor`, `http`, `live-origin`).
+- `.agents/skills/pr-issue/` holds the GitHub issue and PR workflow skill (symlinked from `.cursor/skills/pr-issue`).
+- `scripts/bin/gh` and `scripts/gh_template_check.py` enforce `.github/` issue and PR templates locally.
 
 ## Commands
 
@@ -29,3 +31,4 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 - Read [docs/CONTEXT.md](docs/CONTEXT.md) before changing schemas, workflows, snapshots, or UI selectors.
 - Read [docs/adr/](docs/adr/) for post-filing splits and NASDAQ ICB taxonomy decisions.
 - Read [.cursor/skills/verify-haystack/SKILL.md](.cursor/skills/verify-haystack/SKILL.md) before driving isolated dev servers or `live-origin`.
+- Read [.agents/skills/pr-issue/SKILL.md](.agents/skills/pr-issue/SKILL.md) before opening or editing GitHub issues and pull requests.
