@@ -70,7 +70,7 @@
       "index": "sp600"
     }
   ],
-  "built_at": "2026-12-15T16:06:15+00:00",
+  "built_at": "2026-12-16T09:51:13+00:00",
   "price_as_of": "2026-12-15",
   "stale": false,
   "error": null,
@@ -2388,7 +2388,7 @@
     },
     {
       "ticker": "CVI",
-      "name": "CVR ENERGY INC",
+      "name": "CVR ENERGY, INC",
       "oe_yield": 0.14279920717880176,
       "oe_per_share": 3.7313432835820897,
       "oe_note": null,
@@ -8658,7 +8658,7 @@
     },
     {
       "ticker": "BAC",
-      "name": "BofA Finance LLC",
+      "name": "BANK OF AMERICA CORP /DE/",
       "oe_yield": 0.08033995273387287,
       "oe_per_share": 3.5558463080012133,
       "oe_note": null,
@@ -10758,7 +10758,7 @@
     },
     {
       "ticker": "ABCB",
-      "name": "AMERIS BANCORP",
+      "name": "Ameris Bancorp",
       "oe_yield": 0.07227777192930925,
       "oe_per_share": 5.096305698735596,
       "oe_note": null,
@@ -15378,7 +15378,7 @@
     },
     {
       "ticker": "ORCL",
-      "name": "ORACLE CORP",
+      "name": "Oracle Corporation",
       "oe_yield": 0.056364919740595,
       "oe_per_share": 5.557581086422667,
       "oe_note": null,
@@ -38418,7 +38418,7 @@
     },
     {
       "ticker": "TNDM",
-      "name": "Tandem Diabetes Care, Inc.",
+      "name": "TANDEM DIABETES CARE INC",
       "oe_yield": 0.013554345439637357,
       "oe_per_share": 0.21131224540394639,
       "oe_note": null,
