@@ -36,14 +36,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Bombadil v0.9.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.9.0 -R antithesishq/bombadil -p bombadil-x86_64-linux -D "${{ runner.temp }}" --clobber
-          chmod +x "${{ runner.temp }}/bombadil-x86_64-linux"
+        working-directory: scripts/bombadil
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run Bombadil browser properties
         env:
-          BOMBADIL_BIN: ${{ runner.temp }}/bombadil-x86_64-linux
           BOMBADIL_OUT_DIR: scripts/bombadil/artifacts
           BOMBADIL_TIME_LIMIT: "60s"
         run: bash scripts/bombadil/run.sh

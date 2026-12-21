@@ -13,14 +13,21 @@ if [ "$fp" = "3000" ] || [ "$bp" = "8000" ] || [ "$pp" = "3000" ] || [ "$pp" = "
   exit 1
 fi
 
-bombadil_bin="${BOMBADIL_BIN:-$(command -v bombadil || true)}"
-if [ -z "$bombadil_bin" ] || [ ! -x "$bombadil_bin" ]; then
-  say "bombadil FAIL problem=bombadil binary not found (set BOMBADIL_BIN or install bombadil v0.9.0)"
-  exit 1
-fi
-
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
+
+if [ -z "${BOMBADIL_BIN:-}" ] && [ ! -x "$here/node_modules/.bin/bombadil" ] && [ -f "$here/package-lock.json" ]; then
+  (cd "$here" && npm ci --ignore-scripts --no-audit --no-fund)
+fi
+
+bombadil_bin="${BOMBADIL_BIN:-$here/node_modules/.bin/bombadil}"
+if [ ! -x "$bombadil_bin" ]; then
+  bombadil_bin="$(command -v bombadil || true)"
+fi
+if [ -z "$bombadil_bin" ] || [ ! -x "$bombadil_bin" ]; then
+  say "bombadil FAIL problem=bombadil binary not found (run npm ci in scripts/bombadil or set BOMBADIL_BIN)"
+  exit 1
+fi
 origin="http://127.0.0.1:${fp}"
 out_dir="${BOMBADIL_OUT_DIR:-$(mktemp -d /tmp/bombadil-artifacts.XXXXXX)}"
 time_limit="${BOMBADIL_TIME_LIMIT:-60s}"
