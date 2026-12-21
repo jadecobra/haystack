@@ -42,8 +42,6 @@ class TestMainRedIssueGuard(unittest.TestCase):
 
     def test_step_script_has_no_success_branch(self):
         script = self.text.split("run: |", 1)[1]
-        # Original: no success branch in failure handling
-        # New: success branch added for recovery (allowed)
         self.assertTrue(re.search(r"(?m)^\s*success\)", script), "Should have success branch for recovery")
 
     def test_conclusion_predicate(self):
