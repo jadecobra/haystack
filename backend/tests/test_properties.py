@@ -7,10 +7,18 @@ import math
 from datetime import date, timedelta
 from typing import cast
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.edgar import _owner_earnings, apply_market_splits, fiscal_year_label
+from app import sources
+from app.edgar import (
+    MATERIAL_INTEREST_PCT_OF_REVENUE,
+    _owner_earnings,
+    apply_market_splits,
+    compose_debt,
+    fiscal_year_label,
+)
 from app.metrics import (
     CLOSE_YIELD_LABELS,
     LOCKED_GROUPS,
@@ -553,3 +561,97 @@ def test_apply_market_splits_round_trip(
 def test_fiscal_year_label_january_cutoff(end: date) -> None:
     expected = end.year - 1 if (end.month == 1 and end.day <= 7) else end.year
     assert fiscal_year_label(end) == expected
+
+
+def _debt_usd(fy: int, val: float) -> dict[str, object]:
+    return {
+        "end": f"{fy}-12-31",
+        "val": val,
+        "fy": fy,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": f"{fy + 1}-02-01",
+    }
+
+
+def _debt_gaap(**tags: list[dict[str, object]]) -> dict[str, object]:
+    return {tag: {"units": {"USD": entries}} for tag, entries in tags.items()}
+
+
+_NON_NEG_DEBT = st.floats(
+    min_value=0.0,
+    max_value=1e9,
+    allow_nan=False,
+    allow_infinity=False,
+)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ltd=_NON_NEG_DEBT,
+    stb=_NON_NEG_DEBT,
+    debt_current=_NON_NEG_DEBT,
+    cp=_NON_NEG_DEBT,
+)
+def test_compose_debt_ladder_priority_and_non_overlapping(
+    ltd: float,
+    stb: float,
+    debt_current: float,
+    cp: float,
+) -> None:
+    totals, states = compose_debt(
+        _debt_gaap(
+            LongTermDebt=[_debt_usd(2024, ltd)],
+            ShortTermBorrowings=[_debt_usd(2024, stb)],
+            DebtCurrent=[_debt_usd(2024, debt_current)],
+            CommercialPaper=[_debt_usd(2024, cp)],
+        )
+    )
+    expected = ltd + stb
+    assert math.isclose(totals[2024], expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert states[2024] == ("positive" if expected > 0 else "zero")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    revenue=st.floats(min_value=1.0, max_value=1e12, allow_nan=False, allow_infinity=False),
+    interest=st.floats(min_value=0.0, max_value=1e10, allow_nan=False, allow_infinity=False),
+)
+def test_compose_debt_interest_materiality_downgrades_zero_only(
+    revenue: float,
+    interest: float,
+) -> None:
+    totals, states = compose_debt(
+        _debt_gaap(
+            LongTermDebt=[_debt_usd(2024, 0.0)],
+            Revenues=[_debt_usd(2024, revenue)],
+            InterestExpense=[_debt_usd(2024, interest)],
+        )
+    )
+    assert totals[2024] == 0.0
+    expected_state = (
+        "unknown" if interest > MATERIAL_INTEREST_PCT_OF_REVENUE * revenue else "zero"
+    )
+    assert states[2024] == expected_state
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    raw=st.text(
+        alphabet=st.characters(
+            whitelist_categories=("L", "N", "P", "S", "Zs"),
+        ),
+        min_size=0,
+        max_size=14,
+    )
+)
+def test_analyze_ticker_validation_rejects_invalid_strings(raw: str) -> None:
+    normalized = raw.upper().strip()
+    is_valid = bool(normalized) and len(normalized) <= 8 and normalized.replace(".", "").isalnum()
+    if is_valid:
+        out = sources.analyze(raw, prefer_fixture=True)
+        assert out["ticker"] == normalized
+        assert out["source"] == "fixture"
+    else:
+        with pytest.raises(ValueError, match="invalid ticker"):
+            sources.analyze(raw, prefer_fixture=True)
