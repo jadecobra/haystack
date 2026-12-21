@@ -30,8 +30,8 @@ class _FakeClient:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *args: object) -> bool:
-        return False
+    def __exit__(self, *args: object) -> None:
+        return None
 
     def get(self, url: str, params: dict[str, Any] | None = None) -> _FakeResponse:
         self._captured.append({"url": url, "params": params})
