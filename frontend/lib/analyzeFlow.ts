@@ -44,11 +44,13 @@ export type AnalyzeFlowEvent<TData extends AnalyzePayload = AnalyzePayload> =
   | { type: 'reply_product_error'; requestId: number; message: string }
   | { type: 'timeout'; requestId: number; message: string };
 
-export function createInitialAnalyzeFlowState<TData extends AnalyzePayload = AnalyzePayload>(): AnalyzeFlowState<TData> {
+export function createInitialAnalyzeFlowState<TData extends AnalyzePayload = AnalyzePayload>(
+  initialView: AnalyzeView<TData> = { kind: 'idle' },
+): AnalyzeFlowState<TData> {
   return {
     requestId: 0,
     retries: 0,
-    view: { kind: 'idle' },
+    view: initialView,
   };
 }
 

@@ -1,10 +1,16 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
+import { Suspense } from 'react';
 import { AnalyzePage } from '../analyze-page';
 import { companyNameFromScreen } from '../utils/screen-name';
 import { normalizeTickerSegment } from '../utils/ticker';
 import snapshot from '../../public/screen/sp1500-oe-yield.json';
+import { PLACEHOLDER_YEARS } from '@/lib/analysis';
+import { fetchInitialAnalyze } from '@/lib/analyzeServer';
+import { parseSectorSnapshot } from '@/lib/sectorTable';
 import { tickerSeoSentence, tickerSeoSummary } from '@/lib/tickerSeo';
+
+export const maxDuration = 60;
 
 /** Plain-text summary from the bundled screen file; no backend call (#321). */
 function TickerSeoSummary({ symbol }: { symbol: string }) {
@@ -84,6 +90,31 @@ function decodedSegment(raw: string): string | null {
   }
 }
 
+async function TickerAnalysis({
+  symbol,
+  openParam,
+}: {
+  symbol: string;
+  openParam: string | null;
+}) {
+  const initialView = await fetchInitialAnalyze(symbol);
+  const initialSectorSnap =
+    initialView.kind === 'ready' && initialView.data.classification?.scheme === 'gics'
+      ? parseSectorSnapshot(snapshot)
+      : null;
+
+  return (
+    <AnalyzePage
+      key={symbol}
+      initialTicker={symbol}
+      seoSummary={<TickerSeoSummary symbol={symbol} />}
+      initialOpenSections={openParam}
+      initialView={initialView}
+      initialSectorSnap={initialSectorSnap}
+    />
+  );
+}
+
 export default async function TickerPage({ params, searchParams }: PageProps) {
   const { ticker: raw } = await params;
   const { open } = await searchParams;
@@ -96,13 +127,26 @@ export default async function TickerPage({ params, searchParams }: PageProps) {
     permanentRedirect(`/${symbol}`);
   }
 
-  // key: peer links navigate /A -> /B client-side; remount so B analyzes fresh (#42).
+  const openParam = typeof open === 'string' ? open : null;
+
   return (
-    <AnalyzePage
-      key={symbol}
-      initialTicker={symbol}
-      seoSummary={<TickerSeoSummary symbol={symbol} />}
-      initialOpenSections={typeof open === 'string' ? open : null}
-    />
+    <Suspense
+      fallback={
+        <AnalyzePage
+          key={symbol}
+          initialTicker={symbol}
+          seoSummary={<TickerSeoSummary symbol={symbol} />}
+          initialOpenSections={openParam}
+          initialView={{
+            kind: 'waiting',
+            ticker: symbol,
+            startedAt: 0,
+            skeleton: { years: [...PLACEHOLDER_YEARS] },
+          }}
+        />
+      }
+    >
+      <TickerAnalysis symbol={symbol} openParam={openParam} />
+    </Suspense>
   );
 }

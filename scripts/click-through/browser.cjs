@@ -476,7 +476,14 @@ async function assertHealthy(page, bag, width, opts = {}) {
 /** Analyze sections start collapsed (#314); open them before reading rows. */
 async function expandSections(page) {
   const expandAll = page.locator('[data-testid="sections-expand-all"]');
-  if ((await expandAll.count()) > 0) await expandAll.first().click();
+  if ((await expandAll.count()) < 1) return;
+  const cells = page.locator('table').first().locator('tr td:not(:first-child)');
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    await expandAll.first().click();
+    if ((await cells.count()) > 0) return;
+    await page.waitForTimeout(150);
+  }
 }
 
 async function waitForMetrics(page, timeoutMs, bag) {
