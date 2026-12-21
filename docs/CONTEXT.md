@@ -42,3 +42,7 @@ Close path:
 - Architect wake backstop: if the latest main run is green and the main-red issue is open, close it with the run link. The same backstop closes the issue after a green rerun with no PR.
 
 Use `Refs #N` on the fix PR, not `Closes #N` (see `.github/pull_request_template.md`).
+
+## Bombadil browser properties
+
+`scripts/bombadil/spec.ts` and `scripts/bombadil/run.sh` run Bombadil `v0.9.0` headless against a local build on ports `3467` (frontend), `8023` (backend), and `8024` (egress sink). The backend starts with `HAYSTACK_PREFER_FIXTURE=1` and `HTTP_PROXY`/`HTTPS_PROXY` pointed at `scripts/bombadil/egress-sink.py`, so random ticker submits return fixture data and never call EDGAR, FRED, or the quote source. `.github/workflows/bombadil.yml` runs this suite on `pull_request` and `push` to `main` as a non-required check (#326).

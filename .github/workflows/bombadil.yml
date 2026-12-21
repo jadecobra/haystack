@@ -1,0 +1,58 @@
+# Non-required browser property check with Bombadil v0.9.0 (#326).
+# Do not add this check to branch protection.
+
+name: bombadil
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bombadil-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/package.json
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Bombadil v0.9.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.9.0 -R antithesishq/bombadil -p bombadil-x86_64-linux -D "${{ runner.temp }}" --clobber
+          chmod +x "${{ runner.temp }}/bombadil-x86_64-linux"
+      - name: Run Bombadil browser properties
+        env:
+          BOMBADIL_BIN: ${{ runner.temp }}/bombadil-x86_64-linux
+          BOMBADIL_OUT_DIR: scripts/bombadil/artifacts
+          BOMBADIL_TIME_LIMIT: "60s"
+        run: bash scripts/bombadil/run.sh
+      - name: Fail if bombadil ports stay bound
+        run: bash scripts/process-group.sh assert-clear 3467 8023 8024
+      - name: Upload Bombadil artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bombadil-artifacts
+          path: scripts/bombadil/artifacts
+          if-no-files-found: ignore
