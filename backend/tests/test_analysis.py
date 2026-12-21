@@ -266,6 +266,8 @@ class TestAnalysis(unittest.TestCase):
                 "app.edgar.resolve_cik",
                 side_effect=ValueError("unknown ticker / no CIK for ZZZZQ"),
             ),
+            mock.patch("app.fred.latest_dgs30", side_effect=RuntimeError("no fred")),
+            mock.patch("app.quote.previous_close", return_value=None),
         ):
             response = self.client.get("/analyze/ZZZZQ")
         self.assertEqual(response.status_code, 400)
@@ -281,6 +283,8 @@ class TestAnalysis(unittest.TestCase):
             mock.patch("app.edgar.fetch_companyfacts", return_value=empty_facts),
             mock.patch("app.edgar.predecessor_ciks", return_value=[]),
             mock.patch("app.share_classes.apply"),
+            mock.patch("app.fred.latest_dgs30", side_effect=RuntimeError("no fred")),
+            mock.patch("app.quote.previous_close", return_value=None),
         ):
             response = self.client.get("/analyze/NO10K")
         self.assertEqual(response.status_code, 400)
@@ -296,6 +300,8 @@ class TestAnalysis(unittest.TestCase):
                 "app.edgar.fetch_companyfacts",
                 side_effect=ValueError("unknown ticker / no companyfacts"),
             ),
+            mock.patch("app.fred.latest_dgs30", side_effect=RuntimeError("no fred")),
+            mock.patch("app.quote.previous_close", return_value=None),
         ):
             response = self.client.get("/analyze/NO10K")
         self.assertEqual(response.status_code, 400)

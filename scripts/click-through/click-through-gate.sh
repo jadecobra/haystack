@@ -120,6 +120,11 @@ code=$?
 set -e
 if [ "$code" -ne 0 ]; then
   say "click-through failed (exit ${code})"
+  for log in backend.log frontend.log; do
+    if [ -f "$log_dir/$log" ]; then
+      cp "$log_dir/$log" "$CLICK_OUT_DIR/$log" || true
+    fi
+  done
   exit "$code"
 fi
 exit 0
