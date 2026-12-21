@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import fc from "fast-check";
 import { priceCell, sectorCells, sortPeerRows, type SectorRow } from "./sectorTable.ts";
 
 function row(
@@ -112,6 +113,72 @@ describe("conservative cells and sort (#59)", () => {
     assert.deepEqual(
       sortPeerRows(rows, "ni_margin").map((r) => r.ticker),
       ["LATEST", "OLD", "AVG", "DASH"],
+    );
+  });
+
+  it("preserves rows, is idempotent, places nulls after numbers and missing rows last", () => {
+    const metricArb = fc.option(
+      fc.double({ min: -10, max: 10, noNaN: true, noDefaultInfinity: true }),
+      { nil: null },
+    );
+    const peerRowArb = fc
+      .record({
+        ticker: fc.stringMatching(/^[A-Z]{1,5}$/),
+        oe_yield: metricArb,
+        ni_margin: metricArb,
+        oe_yield_cons: fc.option(metricArb, { nil: undefined }),
+        ni_margin_cons: fc.option(metricArb, { nil: undefined }),
+        missing: fc.option(fc.constant("missing"), { nil: undefined }),
+      })
+      .map((r) =>
+        row(r.ticker, r.oe_yield, r.ni_margin, {
+          ...(r.oe_yield_cons !== undefined ? { oe_yield_cons: r.oe_yield_cons } : {}),
+          ...(r.ni_margin_cons !== undefined ? { ni_margin_cons: r.ni_margin_cons } : {}),
+          ...(r.missing !== undefined ? { missing: r.missing } : {}),
+        }),
+      );
+
+    const sortKeyArb = fc.constantFrom("oe_yield" as const, "ni_margin" as const);
+    fc.assert(
+      fc.property(fc.array(peerRowArb, { maxLength: 30 }), sortKeyArb, (input, key) => {
+        const sorted = sortPeerRows(input, key);
+        assert.equal(sorted.length, input.length);
+        assert.deepEqual(
+          sorted.map((r) => r.ticker).sort(),
+          input.map((r) => r.ticker).sort(),
+        );
+        assert.deepEqual(
+          sortPeerRows(sorted, key).map((r) => r.ticker),
+          sorted.map((r) => r.ticker),
+        );
+
+        let seenMissing = false;
+        let seenNull = false;
+        let prevMetric = Number.POSITIVE_INFINITY;
+        for (const item of sorted) {
+          const isMissing = Boolean(item.missing);
+          if (isMissing) {
+            seenMissing = true;
+            continue;
+          }
+          assert.equal(seenMissing, false);
+          const value =
+            key === "oe_yield"
+              ? item.oe_yield_cons !== undefined
+                ? item.oe_yield_cons
+                : item.oe_yield
+              : item.ni_margin_cons !== undefined
+                ? item.ni_margin_cons
+                : item.ni_margin;
+          if (value === null) {
+            seenNull = true;
+          } else {
+            assert.equal(seenNull, false);
+            assert.ok(value <= prevMetric);
+            prevMetric = value;
+          }
+        }
+      }),
     );
   });
 });

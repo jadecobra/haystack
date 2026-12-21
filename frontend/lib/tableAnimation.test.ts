@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import fc from "fast-check";
 import { cellDelayMs } from "./tableAnimation.ts";
 
 const frontendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,6 +43,31 @@ describe("cellDelayMs", () => {
     assert.equal(cellDelayMs(0, Number.NaN), 0);
     assert.equal(cellDelayMs(Number.POSITIVE_INFINITY, 2), cellDelayMs(0, 2));
     assert.equal(cellDelayMs(2, Number.NEGATIVE_INFINITY), cellDelayMs(2, 0));
+  });
+
+  it("returns a finite integer in [0, 360] for arbitrary numbers and stays non-decreasing in the first band", () => {
+    fc.assert(
+      fc.property(
+        fc.double({ noDefaultInfinity: false, noNaN: false }),
+        fc.double({ noDefaultInfinity: false, noNaN: false }),
+        (row, col) => {
+          const delay = cellDelayMs(row, col);
+          assert.equal(Number.isFinite(delay), true);
+          assert.equal(Number.isInteger(delay), true);
+          assert.ok(delay >= 0 && delay <= 360);
+        },
+      ),
+    );
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 6 }),
+        fc.integer({ min: 0, max: 4 }),
+        (row, col) => {
+          assert.ok(cellDelayMs(row + 1, col) >= cellDelayMs(row, col));
+          assert.ok(cellDelayMs(row, col + 1) >= cellDelayMs(row, col));
+        },
+      ),
+    );
   });
 });
 
