@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import dotenv
 import fastapi
+import fastapi.concurrency
 import fastapi.middleware.cors
 import pydantic
 
@@ -279,7 +280,7 @@ def _screen_universe_or_404(screen_name: str) -> ScreenUniverse:
 @app.get("/screen/{screen_name}")
 async def screen_snapshot(screen_name: str):
     universe = _screen_universe_or_404(screen_name)
-    payload = load_snapshot(universe)
+    payload = await fastapi.concurrency.run_in_threadpool(load_snapshot, universe)
     if payload is None:
         raise fastapi.HTTPException(status_code=503, detail="screen snapshot missing")
     return payload
@@ -298,7 +299,12 @@ async def screen_rebuild(
     if (authorization or "") != expected:
         raise fastapi.HTTPException(status_code=403, detail="unauthorized")
     try:
-        payload = screen_build(universe=universe, fail_soft=True, also_seed=False)
+        payload = await fastapi.concurrency.run_in_threadpool(
+            screen_build,
+            universe=universe,
+            fail_soft=True,
+            also_seed=False,
+        )
     except Exception as exc:
         raise fastapi.HTTPException(status_code=500, detail=str(exc)) from exc
     return {
@@ -323,7 +329,11 @@ async def analyze_ticker(
 ):
     include_timings = _want_analyze_timings(debug, timings)
     try:
-        payload = analyze(ticker, include_timings=include_timings)
+        payload = await fastapi.concurrency.run_in_threadpool(
+            analyze,
+            ticker,
+            include_timings=include_timings,
+        )
     except ValueError as exc:
         raise fastapi.HTTPException(status_code=400, detail=str(exc)) from exc
     if len(payload["rows"]) != len(LOCKED_LABELS):
