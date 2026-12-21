@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import fc from "fast-check";
 import { paybackSentence } from "./paybackCopy.ts";
 import {
   buildTickerSummary,
@@ -74,6 +75,33 @@ describe("conservativeOeYield", () => {
       { yield: 0.04, label: "latest" },
     );
   });
+
+  it("always returns min(latest, avg) yield and selects average label on ties", () => {
+    const numArb = fc.double({ min: -1000, max: 1000, noNaN: true, noDefaultInfinity: true });
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.01, max: 10000, noNaN: true, noDefaultInfinity: true }),
+        numArb,
+        numArb,
+        fc.integer({ min: 1, max: 10 }),
+        (price, latestOe, avgOe, avgYears) => {
+          const result = conservativeOeYield({
+            price,
+            oe_per_share_latest: latestOe,
+            oe_per_share_5y_avg: avgOe,
+            oe_avg_years: avgYears,
+            pays_back: true,
+          });
+          assert.ok(result !== null);
+          const latestY = latestOe / price;
+          const avgY = avgOe / price;
+          assert.equal(result.yield + 0, Math.min(latestY, avgY) + 0);
+          assert.equal(result.label, latestY < avgY ? "latest" : `${avgYears}y avg`);
+        },
+      ),
+      { examples: [[0.01, -0, 0, 1]] },
+    );
+  });
 });
 
 describe("oeTrend", () => {
@@ -117,6 +145,37 @@ describe("oeTrend", () => {
       firstYear: "2021",
       lastYear: "2025",
     });
+  });
+
+  it("classifies the last 5 fiscal years as rising, falling, or mixed from step signs", () => {
+    const rawArb = fc.array(
+      fc.double({ min: -1000, max: 1000, noNaN: true, noDefaultInfinity: true }),
+      { minLength: 2, maxLength: 8 },
+    );
+    fc.assert(
+      fc.property(rawArb, (vals) => {
+        const years = vals.map((_, i) => String(2018 + i));
+        const raw: Record<string, number> = {};
+        const values: Record<string, string> = {};
+        years.forEach((y, i) => {
+          raw[y] = vals[i];
+          values[y] = String(vals[i]);
+        });
+        const res = oeTrend(years, [
+          { metric: "Owner Earnings per Share", values, raw },
+        ]);
+        assert.ok(res !== null);
+        const recent = vals.slice(-5);
+        const diffs = recent.slice(1).map((v, i) => v - recent[i]);
+        const hasUp = diffs.some((d) => d > 0);
+        const hasDown = diffs.some((d) => d < 0);
+        const expected =
+          hasUp && !hasDown ? "rising" : hasDown && !hasUp ? "falling" : "mixed";
+        assert.equal(res.trend, expected);
+        assert.equal(res.firstYear, years.slice(-5)[0]);
+        assert.equal(res.lastYear, years[years.length - 1]);
+      }),
+    );
   });
 
   it("returns falling for all-negative year-over-year changes", () => {
