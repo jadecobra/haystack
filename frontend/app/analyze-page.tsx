@@ -321,7 +321,7 @@ export function AnalyzePage({
             syncSharePath(displayTicker);
             if (result.classification?.scheme === 'gics') {
               void fetchSectorSnapshot().then((snap) => {
-                if (snap && stillCurrent()) {
+                if (snap && flowRef.current.requestId === requestId) {
                   startTransition(() => setSectorSnap(snap));
                 }
               });
