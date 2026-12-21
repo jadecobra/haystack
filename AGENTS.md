@@ -24,6 +24,7 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 - Run frontend tests, build, and lint with `cd frontend && pnpm test && BACKEND_ORIGIN=https://example.invalid pnpm run build && pnpm run lint`.
 - Print the locked metric contract with `uv run longmuch contract`.
 - Run local fixture analysis with `uv run longmuch analyze AAPL --local`.
+- Run Bombadil browser property tests in fixture mode with `BOMBADIL_BIN=/path/to/bombadil bash scripts/bombadil/run.sh`.
 
 ## Where to go next
 

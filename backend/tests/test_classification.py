@@ -347,6 +347,29 @@ class TestAnalyzeClassificationContract(unittest.TestCase):
             self.assertEqual(model.classification.scheme, "icb")
             self.assertEqual(model.peers.basis, basis)
 
+    def test_fixture_analyze_skips_remote_classify(self):
+        from unittest import mock
+
+        from app import classification, edgar, sources
+
+        with (
+            mock.patch.object(
+                edgar,
+                "resolve_cik",
+                side_effect=AssertionError("resolve_cik called in fixture mode"),
+            ) as mock_resolve,
+            mock.patch.object(
+                classification,
+                "fetch_sic",
+                side_effect=AssertionError("fetch_sic called in fixture mode"),
+            ) as mock_sic,
+        ):
+            out = sources.analyze("ZZZZ", prefer_fixture=True)
+        self.assertEqual(out["source"], "fixture")
+        self.assertIsNone(out["classification"])
+        mock_resolve.assert_not_called()
+        mock_sic.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -183,7 +183,7 @@ def analyze(
                 rows=rows,
                 treasury_rate_decimal=fixture_rate,
             ),
-            "classification": classify(ticker),
+            "classification": classify(ticker, allow_network=False),
             "peers": _safe_peers(ticker),
             "oe_basis_note": OE_BASIS_FINANCIAL if is_financial_company(ticker) else None,
         }
