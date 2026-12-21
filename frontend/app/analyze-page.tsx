@@ -407,6 +407,7 @@ export function AnalyzePage({ initialTicker, initialOpenSections, seoSummary }: 
   const yearsCacheRef = useRef<string[]>([]);
   const analyzeAbortRef = useRef<AbortController | null>(null);
   const autoRanRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const dispatchFlow = useCallback(
     (
@@ -444,7 +445,8 @@ export function AnalyzePage({ initialTicker, initialOpenSections, seoSummary }: 
       });
       const requestId = started.requestId;
 
-      const stillCurrent = () => flowRef.current.requestId === requestId;
+      const stillCurrent = () =>
+        mountedRef.current && flowRef.current.requestId === requestId;
 
       while (stillCurrent()) {
         const controller = new AbortController();
@@ -510,7 +512,9 @@ export function AnalyzePage({ initialTicker, initialOpenSections, seoSummary }: 
             syncSharePath(displayTicker);
             if (result.classification?.scheme === 'gics') {
               void fetchSectorSnapshot().then((snap) => {
-                if (snap) startTransition(() => setSectorSnap(snap));
+                if (snap && mountedRef.current) {
+                  startTransition(() => setSectorSnap(snap));
+                }
               });
             }
           }
@@ -544,9 +548,15 @@ export function AnalyzePage({ initialTicker, initialOpenSections, seoSummary }: 
   );
 
   useEffect(() => {
-    if (!seeded || autoRanRef.current) return;
-    autoRanRef.current = true;
-    void runAnalyze(seeded);
+    mountedRef.current = true;
+    if (seeded && !autoRanRef.current) {
+      autoRanRef.current = true;
+      void runAnalyze(seeded);
+    }
+    return () => {
+      mountedRef.current = false;
+      analyzeAbortRef.current?.abort();
+    };
   }, [seeded, runAnalyze]);
 
   const handleSearch = () => {
