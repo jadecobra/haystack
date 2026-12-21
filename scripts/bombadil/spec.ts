@@ -76,3 +76,110 @@ export const navLinksOpenOwnPage = always(() => {
     ),
   );
 });
+
+const RESERVED_PATHS = new Set([
+  "/",
+  "/docs",
+  "/screen",
+  "/sectors",
+  "/backtest",
+]);
+
+const currentPathname = extract((state) => state.window.location.pathname);
+
+const homeHasTickerInput = extract(
+  (state) =>
+    state.document.querySelector(
+      'input[placeholder="enter stock ticker e.g. AAPL"]',
+    ) !== null,
+);
+
+const homeHasTable = extract(
+  (state) => state.document.querySelector("table") !== null,
+);
+
+export const homeShowsSearchWithoutTable = always(() =>
+  currentPathname.current === "/"
+    ? homeHasTickerInput.current &&
+      (!homeHasTable.current || isTickerLoading.current)
+    : true,
+);
+
+const backtestHasChartAndCaveats = extract(
+  (state) =>
+    state.document.querySelector('[data-testid="backtest-chart"]') !== null &&
+    state.document.querySelector('[data-testid="backtest-caveats"]') !== null,
+);
+
+export const backtestPageHasChartAndCaveats = always(() =>
+  currentPathname.current === "/backtest"
+    ? backtestHasChartAndCaveats.current
+    : true,
+);
+
+const isTickerLoading = extract(
+  (state) =>
+    state.document.querySelector(
+      'table[aria-busy="true"], [data-testid="analyze-wait-status"], progress.lm-spinner',
+    ) !== null,
+);
+
+const hasErrorAlert = extract((state) => {
+  const alert = state.document.querySelector('p[role="alert"]');
+  return Boolean(alert && (alert.textContent ?? "").trim().length > 0);
+});
+
+const hasMetricTable = extract((state) => {
+  const expandAll = state.document.querySelector(
+    '[data-testid="sections-expand-all"]',
+  );
+  const rows = state.document.querySelectorAll("table tbody tr");
+  return expandAll !== null && rows.length > 0;
+});
+
+const tickerSegment = extract((state) => {
+  const pathname = state.window.location.pathname;
+  if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
+    return null;
+  }
+  const trimmed = pathname.replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("/")) return null;
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+});
+
+const isInvalidTickerSegment = extract((state) => {
+  const pathname = state.window.location.pathname;
+  if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
+    return false;
+  }
+  const trimmed = pathname.replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("/")) return false;
+  let decoded = trimmed;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    return true;
+  }
+  const normalized = decoded.toUpperCase().trim();
+  return (
+    !normalized ||
+    normalized.length > 8 ||
+    !/^[A-Z0-9]+$/.test(normalized.replace(/\./g, ""))
+  );
+});
+
+export const tickerPageHasTableOrError = always(() =>
+  tickerSegment.current !== null && !isTickerLoading.current
+    ? hasMetricTable.current || hasErrorAlert.current
+    : true,
+);
+
+export const invalidTickerShowsErrorNotTable = always(() =>
+  isInvalidTickerSegment.current && !isTickerLoading.current
+    ? !hasMetricTable.current
+    : true,
+);
