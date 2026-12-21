@@ -178,4 +178,22 @@ describe("analyzeFlow state machine", () => {
       { numRuns: 1000 },
     );
   });
+
+  it("initializes with the provided view when supplied", () => {
+    const readyView = {
+      kind: "ready" as const,
+      data: { ticker: "AAPL", years: ["2024"], rows: [{ metric: "Revenue" }] },
+    };
+    const waitingView = {
+      kind: "waiting" as const,
+      ticker: "AAPL",
+      startedAt: 0,
+      skeleton: { years: ["…"] },
+    };
+    const errorView = { kind: "error" as const, message: "Not found" };
+
+    assert.deepEqual(createInitialAnalyzeFlowState(readyView).view, readyView);
+    assert.deepEqual(createInitialAnalyzeFlowState(waitingView).view, waitingView);
+    assert.deepEqual(createInitialAnalyzeFlowState(errorView).view, errorView);
+  });
 });
