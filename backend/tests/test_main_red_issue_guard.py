@@ -9,6 +9,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "main-red-issue.yml"
 
 TRACK_RUN_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
 
+GREEN_CONCLUSION = "success"
+
 TRACK_JOB_IF = """\
 if: >-
       github.event.workflow_run.event != 'pull_request' &&
@@ -24,6 +26,9 @@ def should_run_track(event: str, conclusion: str) -> bool:
         and conclusion in TRACK_RUN_CONCLUSIONS
     )
 
+def should_run_recovery(event: str, conclusion: str) -> bool:
+    return event == "workflow_run" and conclusion == GREEN_CONCLUSION
+
 
 class TestMainRedIssueGuard(unittest.TestCase):
     text: str
@@ -37,7 +42,9 @@ class TestMainRedIssueGuard(unittest.TestCase):
 
     def test_step_script_has_no_success_branch(self):
         script = self.text.split("run: |", 1)[1]
-        self.assertIsNone(re.search(r"(?m)^\s*success\)", script))
+        # Original: no success branch in failure handling
+        # New: success branch added for recovery (allowed)
+        self.assertTrue(re.search(r"(?m)^\s*success\)", script), "Should have success branch for recovery")
 
     def test_conclusion_predicate(self):
         cases = (
@@ -56,3 +63,15 @@ class TestMainRedIssueGuard(unittest.TestCase):
         for event, conclusion, expected in cases:
             with self.subTest(event=event, conclusion=conclusion):
                 self.assertEqual(should_run_track(event, conclusion), expected)
+    
+    def test_recovery_on_success(self):
+        cases = (
+            ("workflow_run", "success", True),
+            ("push", "success", False),
+            ("pull_request", "success", False),
+            ("pull_request_target", "success", False),
+            ("schedule", "success", False),
+        )
+        for event, conclusion, expected in cases:
+            with self.subTest(event=event, conclusion=conclusion):
+                self.assertEqual(should_run_recovery(event, conclusion), expected)

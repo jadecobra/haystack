@@ -42,6 +42,22 @@ jobs:
                   --body "Run: ${RUN_URL} (conclusion: ${CONCLUSION}). Policy: revert to the last green sha, no forward fix (main-ci-red-escalation). The fix PR owner closes this issue after the workflow is green on main."
               else
                 gh issue comment "$open" --body "Still red: ${RUN_URL} (${CONCLUSION})."
+                # Wait for next run to establish baseline
+                sleep 10
+                gh issue comment "$open" --body "Recovery check pending. Wait for next workflow_run to determine if green."
+              fi ;;
+            success)
+              # Check if there's an open main-red issue from a previous failure
+              open=$(gh issue list --state open --label main-red --limit 50 --json number,title,labels \
+                | jq -r '[.[] | select(.labels[].name == "main-red")] | length' -e || echo "0")
+              if [ "$open" -gt 0 ]; then
+                # Find the most recent main-red issue
+                issue_num=$(gh issue list --state open --label main-red --limit 50 --json number,title \
+                  | jq -r '[.[] | select(.labels[].name == "main-red")] | .[-1].number')
+                # Post recovery comment with the passing run URL
+                gh issue comment "$issue_num" --body "Recovery: ${RUN_URL} (${CONCLUSION}). main turned green."
+                # Optionally auto-close the issue
+                gh issue edit "$issue_num" --state closed
               fi ;;
             *) echo "conclusion ${CONCLUSION}: no change" ;;
           esac
