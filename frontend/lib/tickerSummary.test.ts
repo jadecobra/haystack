@@ -95,10 +95,11 @@ describe("conservativeOeYield", () => {
           assert.ok(result !== null);
           const latestY = latestOe / price;
           const avgY = avgOe / price;
-          assert.equal(result.yield, Math.min(latestY, avgY));
+          assert.equal(result.yield + 0, Math.min(latestY, avgY) + 0);
           assert.equal(result.label, latestY < avgY ? "latest" : `${avgYears}y avg`);
         },
       ),
+      { examples: [[0.01, -0, 0, 1]] },
     );
   });
 });

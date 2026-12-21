@@ -16,9 +16,11 @@ import httpx
 _CACHE_DIR = Path(__file__).resolve().parent.parent / ".cache" / "fred"
 _CACHE_PATH = _CACHE_DIR / "DGS30.json"
 _CACHE_TTL_S = 24 * 3600  # daily
+_FAILURE_TTL_S = 10 * 60
 
 _lock = threading.Lock()
 _mem: tuple[float, dict[int, float], dict[str, Any] | None] | None = None
+_failed: tuple[float, str] | None = None
 
 
 def _parse_yield(raw: str) -> float | None:
@@ -109,7 +111,7 @@ def _fetch_fred_api(api_key: str) -> dict[str, float]:
 
 def _fetch_fred_csv() -> dict[str, float]:
     url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS30"
-    with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+    with httpx.Client(timeout=5.0, follow_redirects=True) as client:
         resp = client.get(url)
         resp.raise_for_status()
         text = resp.text
@@ -131,7 +133,7 @@ def _fetch_fred_csv() -> dict[str, float]:
 
 def _ensure_series(*, force: bool = False, need_latest: bool = False) -> tuple[dict[int, float], dict[str, Any] | None]:
     """Load or refresh DGS30 by_year (+ daily_latest when available)."""
-    global _mem
+    global _mem, _failed
     with _lock:
         now = time.time()
         if not force and _mem and now - _mem[0] < _CACHE_TTL_S:
@@ -152,14 +154,22 @@ def _ensure_series(*, force: bool = False, need_latest: bool = False) -> tuple[d
                 except (json.JSONDecodeError, OSError, TypeError, ValueError):
                     pass
 
+        if not force and _failed is not None and now - _failed[0] < _FAILURE_TTL_S:
+            raise RuntimeError(f"FRED fetch recently failed: {_failed[1]}")
+
         api_key = (os.environ.get("FRED_API_KEY") or "").strip()
-        if api_key:
-            daily = _fetch_fred_api(api_key)
-        else:
-            daily = _fetch_fred_csv()
+        try:
+            if api_key:
+                daily = _fetch_fred_api(api_key)
+            else:
+                daily = _fetch_fred_csv()
+        except Exception as exc:
+            _failed = (time.time(), f"{type(exc).__name__}: {exc}")
+            raise
         by_year = _year_end_or_avg(daily)
         daily_latest = _daily_latest_from(daily)
         _write_cache(by_year, daily_latest)
+        _failed = None
         _mem = (time.time(), by_year, daily_latest)
         return dict(by_year), (dict(daily_latest) if daily_latest else None)
 
