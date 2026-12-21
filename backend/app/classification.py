@@ -246,7 +246,12 @@ def fetch_sic(cik: str) -> dict[str, Any] | None:
         return None
 
 
-def classify(ticker: str, cik: str | None = None) -> dict[str, Any] | None:
+def classify(
+    ticker: str,
+    cik: str | None = None,
+    *,
+    allow_network: bool = True,
+) -> dict[str, Any] | None:
     """Return classification block for analyze, or None."""
     try:
         gics = load_gics()
@@ -279,6 +284,8 @@ def classify(ticker: str, cik: str | None = None) -> dict[str, Any] | None:
                 "link": None,
             }
 
+        if not allow_network:
+            return None
         resolved = cik
         if not resolved:
             from app import edgar

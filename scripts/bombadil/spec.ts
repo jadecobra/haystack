@@ -20,17 +20,14 @@ export const noNextErrorBadge = always(() => !hasNextErrorBadge.current);
 const hasAllDashTable = extract((state) => {
   const tables = Array.from(state.document.querySelectorAll("table"));
   return tables.some((table) => {
+    if (table.getAttribute("aria-busy") === "true") return false;
     const cells = Array.from(table.querySelectorAll("td"));
     if (cells.length === 0) return false;
     return cells.every((cell) => (cell.textContent ?? "").trim() === "—");
   });
 });
 
-export const noAllDashTable = always(() =>
-  hasAllDashTable.current
-    ? eventually(() => !hasAllDashTable.current).within(10, "seconds")
-    : true,
-);
+export const noAllDashTable = always(() => !hasAllDashTable.current);
 
 const clickedNavTarget = extract((state) => {
   const action = state.lastAction;
