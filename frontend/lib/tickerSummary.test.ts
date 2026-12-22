@@ -53,29 +53,6 @@ function baseInput(overrides: Partial<TickerSummaryInput> = {}): TickerSummaryIn
 }
 
 describe("conservativeOeYield", () => {
-  it("picks the lower yield and uses Ny avg on ties or lower average", () => {
-    assert.deepEqual(
-      conservativeOeYield({
-        price: 200,
-        oe_per_share_latest: 7.0,
-        oe_per_share_5y_avg: 6.0,
-        oe_avg_years: 5,
-        pays_back: true,
-      }),
-      { yield: 0.03, label: "5y avg" },
-    );
-    assert.deepEqual(
-      conservativeOeYield({
-        price: 100,
-        oe_per_share_latest: 4.0,
-        oe_per_share_5y_avg: 6.0,
-        oe_avg_years: 3,
-        pays_back: true,
-      }),
-      { yield: 0.04, label: "latest" },
-    );
-  });
-
   it("always returns min(latest, avg) yield and selects average label on ties", () => {
     const numArb = fc.double({ min: -1000, max: 1000, noNaN: true, noDefaultInfinity: true });
     fc.assert(
@@ -105,48 +82,6 @@ describe("conservativeOeYield", () => {
 });
 
 describe("oeTrend", () => {
-  it("returns rising for all-positive year-over-year changes", () => {
-    assert.deepEqual(oeTrend(baseInput().years, baseInput().rows), {
-      trend: "rising",
-      firstYear: "2021",
-      lastYear: "2025",
-    });
-  });
-
-  it("computes the trend over the last 5 fiscal years only", () => {
-    const res = oeTrend(
-      ["2025", "2024", "2023", "2022", "2021", "2020", "2019"],
-      [
-        {
-          metric: "Owner Earnings per Share",
-          values: {
-            "2025": "$7.00",
-            "2024": "$6.50",
-            "2023": "$6.00",
-            "2022": "$5.50",
-            "2021": "$5.00",
-            "2020": "$8.00",
-            "2019": "$9.00",
-          },
-          raw: {
-            "2025": 7.0,
-            "2024": 6.5,
-            "2023": 6.0,
-            "2022": 5.5,
-            "2021": 5.0,
-            "2020": 8.0,
-            "2019": 9.0,
-          },
-        },
-      ],
-    );
-    assert.deepEqual(res, {
-      trend: "rising",
-      firstYear: "2021",
-      lastYear: "2025",
-    });
-  });
-
   it("classifies the last 5 fiscal years as rising, falling, or mixed from step signs", () => {
     const rawArb = fc.array(
       fc.double({ min: -1000, max: 1000, noNaN: true, noDefaultInfinity: true }),
@@ -176,36 +111,6 @@ describe("oeTrend", () => {
         assert.equal(res.lastYear, years[years.length - 1]);
       }),
     );
-  });
-
-  it("returns falling for all-negative year-over-year changes", () => {
-    const res = oeTrend(["2025", "2024", "2023"], [
-      {
-        metric: "Owner Earnings per Share",
-        values: { "2025": "$3.00", "2024": "$4.00", "2023": "$5.00" },
-        raw: { "2025": 3.0, "2024": 4.0, "2023": 5.0 },
-      },
-    ]);
-    assert.deepEqual(res, {
-      trend: "falling",
-      firstYear: "2023",
-      lastYear: "2025",
-    });
-  });
-
-  it("returns mixed when years move in both directions", () => {
-    const res = oeTrend(["2025", "2024", "2023"], [
-      {
-        metric: "Owner Earnings per Share",
-        values: { "2025": "$5.00", "2024": "$3.00", "2023": "$4.00" },
-        raw: { "2025": 5.0, "2024": 3.0, "2023": 4.0 },
-      },
-    ]);
-    assert.deepEqual(res, {
-      trend: "mixed",
-      firstYear: "2023",
-      lastYear: "2025",
-    });
   });
 });
 
