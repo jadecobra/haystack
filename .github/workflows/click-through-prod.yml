@@ -33,6 +33,7 @@ jobs:
         env:
           CLICK_ORIGIN: https://longmuch.com
           CLICK_OUT_DIR: scripts/click-through/artifacts
+          CLICK_MODE: prod
         run: node scripts/click-through/browser.cjs click-through
       - name: Upload screenshots on failure
         if: failure()

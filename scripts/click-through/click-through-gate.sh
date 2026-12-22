@@ -16,6 +16,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
 export CLICK_ORIGIN="http://127.0.0.1:${fp}"
 export CLICK_OUT_DIR="${CLICK_OUT_DIR:-$here/artifacts}"
+export CLICK_MODE="${CLICK_MODE:-preview}"
 unset HAYSTACK_PREFER_FIXTURE || true
 
 port_busy() {
