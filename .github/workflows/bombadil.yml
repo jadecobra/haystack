@@ -1,5 +1,6 @@
-# Non-required browser property check with Bombadil v0.9.0 (#326).
-# Do not add this check to branch protection.
+# Required browser property check with Bombadil v0.9.0 (#326, #359).
+# Keep pull_request unfiltered so ruleset 27903858 (main) always receives the
+# properties status check; non-applicable PRs skip the browser run and pass.
 
 name: bombadil
 
@@ -21,29 +22,76 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check applicable paths
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "${BEFORE_SHA}..${CURRENT_SHA}")
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "No base commit available; running Bombadil."
+            exit 0
+          fi
+
+          if [ -z "$changed" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No changed files; skipping Bombadil."
+            exit 0
+          fi
+
+          while IFS= read -r path; do
+            case "$path" in
+              frontend/*|backend/*|scripts/bombadil/*|scripts/process-group.sh|.github/workflows/bombadil.yml)
+                echo "run=true" >> "$GITHUB_OUTPUT"
+                echo "Matched $path; running Bombadil."
+                exit 0
+                ;;
+            esac
+          done <<< "$changed"
+
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "No applicable paths changed; skipping Bombadil."
       - uses: pnpm/action-setup@v6
+        if: steps.changes.outputs.run == 'true'
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run == 'true'
         with:
           node-version-file: frontend/package.json
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.changes.outputs.run == 'true'
         with:
           enable-cache: true
       - uses: actions/setup-python@v7
+        if: steps.changes.outputs.run == 'true'
         with:
           python-version: "3.12"
       - name: Install Bombadil v0.9.0
+        if: steps.changes.outputs.run == 'true'
         working-directory: scripts/bombadil
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run Bombadil browser properties
+        if: steps.changes.outputs.run == 'true'
         env:
           BOMBADIL_OUT_DIR: scripts/bombadil/artifacts
           BOMBADIL_TIME_LIMIT: "60s"
         run: bash scripts/bombadil/run.sh
       - name: Fail if bombadil ports stay bound
+        if: steps.changes.outputs.run == 'true'
         run: bash scripts/process-group.sh assert-clear 3467 8023 8024
       - name: Upload Bombadil artifacts on failure
         if: failure()
