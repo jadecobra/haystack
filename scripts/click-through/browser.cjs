@@ -1080,19 +1080,31 @@ if (require.main === module) (async () => {
         ].join(','),
         transferMode: 'ReportEvents',
       });
-      await page.route('**/api/analyze/**', async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        await route.continue();
-      });
-      await submitTicker(page, ticker);
-      await page.waitForSelector('[data-testid="analyze-wait-status"]', { timeout: 5000 });
-      await expandSections(page);
-      const waitTable = await readWaitingTable(page, '[data-testid="analyze-wait-status"]');
-      const waitHtml = await page.content();
-      fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);
-      await page.screenshot({ path: path.join(outDir, 'wait.png'), fullPage: true, caret: 'initial' });
-      const waitStatus = (await page.locator('[data-testid="analyze-wait-status"]').textContent()) || '';
-      const groupCount = await page.locator('th[scope="colgroup"]').count();
+      const setDownload = (downloadThroughput) =>
+        cdp.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: 0,
+          downloadThroughput,
+          uploadThroughput: -1,
+        });
+      let waitTable;
+      let waitHtml;
+      let waitStatus;
+      let groupCount;
+      try {
+        await setDownload(16 * 1024);
+        await submitTicker(page, ticker);
+        await page.waitForSelector('[data-testid="analyze-wait-status"]', { timeout: 5000 });
+        await expandSections(page);
+        waitTable = await readWaitingTable(page, '[data-testid="analyze-wait-status"]');
+        waitHtml = await page.content();
+        fs.writeFileSync(path.join(outDir, 'wait.html'), waitHtml);
+        await page.screenshot({ path: path.join(outDir, 'wait.png'), fullPage: true, caret: 'initial' });
+        waitStatus = (await page.locator('[data-testid="analyze-wait-status"]').textContent()) || '';
+        groupCount = await page.locator('th[scope="colgroup"]').count();
+      } finally {
+        await setDownload(-1).catch(() => {});
+      }
       const hasSkeleton = waitHtml.includes('Financial Metrics') && waitHtml.includes('—');
       const forbiddenWait = /cold start|waking|Render|API/i.test(waitStatus);
       fs.writeFileSync(

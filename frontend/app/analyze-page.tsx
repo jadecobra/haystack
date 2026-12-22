@@ -1,14 +1,8 @@
 'use client';
 
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { Button, Card, DataTable, DisclosureButton, Input, PageShell, TextLink } from './components';
-import {
-  ANALYZE_TIMEOUT_MESSAGE,
-  ANALYZE_TIMEOUT_MS,
-  analyzeErrorMessage,
-  parseAnalyzeBody,
-  shouldRetryAnalyzeStatus,
-} from './utils/analyze-error';
 import { paybackSentence } from '../lib/paybackCopy';
 import { buildTickerSummary } from '../lib/tickerSummary';
 import {
@@ -29,7 +23,6 @@ import {
   PRICE_CELL_INDEX,
   SECTOR_TABLE_HEADERS,
   debtCell,
-  parseSectorSnapshot,
   priceCell,
   sectorCells,
   sectorTableData,
@@ -39,29 +32,15 @@ import {
 } from '../lib/sectorTable';
 import { SectorTable } from './sector-table';
 import { normalizeTickerSegment } from './utils/ticker';
-import {
-  PLACEHOLDER_YEARS,
-  parseAnalysis,
-  type Analysis,
-  type MetricRow,
-} from '../lib/analysis';
-import {
-  createInitialAnalyzeFlowState,
-  reduceAnalyzeFlow,
-  type AnalyzeFlowEvent,
-  type AnalyzeFlowState,
-  type AnalyzeSkeleton,
-  type AnalyzeView,
-} from '../lib/analyzeFlow';
+import type { Analysis, MetricRow } from '../lib/analysis';
+import type { AnalyzeView } from '../lib/analyzeFlow';
 import Link from 'next/link';
 import { LOCKED_GROUPS, type LockedGroup as MetricGroup } from '../lib/locked-groups';
 import { OPEN_SECTIONS_PARAM, openSectionsQuery, parseOpenSections } from '../lib/openSections';
 
 import {
-  startTransition,
-  useCallback,
-  useRef,
   useState,
+  useTransition,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -132,15 +111,6 @@ function headingWithCompany(ticker: string, companyName?: string | null): string
   return name ? `${ticker} · ${name}` : ticker;
 }
 
-/** Sync address bar to /{TICKER} without a history entry or Next remount. */
-function syncSharePath(symbol: string) {
-  if (typeof window === 'undefined') return;
-  const path = `/${symbol}`;
-  // Exact path so /aapl normalizes to /AAPL in the address bar.
-  if (window.location.pathname === path) return;
-  window.history.replaceState(window.history.state, '', `${path}${window.location.search}`);
-}
-
 function syncOpenSectionsQuery(value: string | null) {
   const url = new URL(window.location.href);
   if (value === null) url.searchParams.delete(OPEN_SECTIONS_PARAM);
@@ -151,20 +121,6 @@ function syncOpenSectionsQuery(value: string | null) {
 const PEERS_SECTION = 'peers';
 const SECTOR_SECTION = 'sector';
 const SECTION_IDS = [...LOCKED_GROUPS.map((group) => group.id), PEERS_SECTION, SECTOR_SECTION];
-
-async function fetchSectorSnapshot(): Promise<SectorSnapshot | null> {
-  for (const slug of ['sp1500-oe-yield', 'sp500-oe-yield']) {
-    try {
-      const response = await fetch(`/api/screen/${slug}`, { cache: 'no-store' });
-      if (!response.ok) continue;
-      const parsed = parseSectorSnapshot(await response.json());
-      if (parsed && parsed.rows.length > 0) return parsed;
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
 
 type AnalyzePageProps = {
   initialTicker?: string;
@@ -182,17 +138,13 @@ export function AnalyzePage({
   initialView,
   initialSectorSnap,
 }: AnalyzePageProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const seeded = initialTicker
     ? normalizeTickerSegment(initialTicker) ?? ''
     : '';
   const [ticker, setTicker] = useState(seeded);
-  const flowRef = useRef<AnalyzeFlowState<Analysis>>(
-    createInitialAnalyzeFlowState(initialView),
-  );
-  const [flow, setFlow] = useState<AnalyzeFlowState<Analysis>>(() =>
-    createInitialAnalyzeFlowState(initialView),
-  );
-  const view = flow.view;
+  const view: AnalyzeView<Analysis> = initialView ?? { kind: 'idle' };
 
   const [peerSort, setPeerSort] = useState<PeerSortKey>('oe_yield');
   const [openSections, setOpenSections] = useState<ReadonlySet<string>>(() =>
@@ -208,156 +160,14 @@ export function AnalyzePage({
     else next.add(id);
     applyOpenSections(next);
   };
-  const [sectorSnap, setSectorSnap] = useState<SectorSnapshot | null>(
-    initialSectorSnap ?? null,
-  );
-  const yearsCacheRef = useRef<string[]>(
-    initialView?.kind === 'ready' ? initialView.data.years : [],
-  );
-  const analyzeAbortRef = useRef<AbortController | null>(null);
-
-  const dispatchFlow = useCallback(
-    (
-      event: AnalyzeFlowEvent<Analysis>,
-    ): AnalyzeFlowState<Analysis> => {
-      const next = reduceAnalyzeFlow(flowRef.current, event);
-      flowRef.current = next;
-      startTransition(() => {
-        setFlow(next);
-      });
-      return next;
-    },
-    [],
-  );
-
-  const runAnalyze = useCallback(
-    async (rawSymbol: string) => {
-      const symbol = normalizeTickerSegment(rawSymbol);
-      if (!symbol) return;
-
-      setTicker(symbol);
-      analyzeAbortRef.current?.abort();
-      const startedAt = Date.now();
-      const skeleton: AnalyzeSkeleton = {
-        years:
-          yearsCacheRef.current.length > 0
-            ? yearsCacheRef.current
-            : [...PLACEHOLDER_YEARS],
-      };
-      const started = dispatchFlow({
-        type: 'start',
-        ticker: symbol,
-        startedAt,
-        skeleton,
-      });
-      const requestId = started.requestId;
-
-      const startPath = typeof window !== 'undefined' ? window.location.pathname : null;
-      const stillCurrent = () =>
-        flowRef.current.requestId === requestId &&
-        (startPath === null || window.location.pathname === startPath);
-
-      while (stillCurrent()) {
-        const controller = new AbortController();
-        analyzeAbortRef.current = controller;
-        const signal = AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(ANALYZE_TIMEOUT_MS),
-        ]);
-        try {
-          const response = await fetch(
-            `/api/analyze/${encodeURIComponent(symbol)}`,
-            { signal },
-          );
-          if (!stillCurrent()) return;
-          const text = await response.text();
-          if (!stillCurrent()) return;
-          const parsedBody = parseAnalyzeBody(text);
-
-          if (!parsedBody.ok) {
-            const next = dispatchFlow({
-              type: 'reply_transient',
-              requestId,
-              message: ANALYZE_TIMEOUT_MESSAGE,
-            });
-            if (next.view.kind === 'waiting') continue;
-            return;
-          }
-
-          const raw = parsedBody.raw;
-          if (!response.ok) {
-            const message = analyzeErrorMessage({ raw, ticker: symbol });
-            if (shouldRetryAnalyzeStatus(response.status)) {
-              const next = dispatchFlow({
-                type: 'reply_transient',
-                requestId,
-                message,
-              });
-              if (next.view.kind === 'waiting') continue;
-              return;
-            }
-            dispatchFlow({ type: 'reply_product_error', requestId, message });
-            return;
-          }
-
-          const result = parseAnalysis(raw);
-          if (!result) {
-            dispatchFlow({
-              type: 'reply_product_error',
-              requestId,
-              message: 'Backend returned no metric table',
-            });
-            return;
-          }
-          const displayTicker = result.ticker.toUpperCase().trim() || symbol;
-          const next = dispatchFlow({
-            type: 'reply_ok',
-            requestId,
-            data: { ...result, ticker: displayTicker },
-            fallbackMessage: 'Backend returned no metric table',
-          });
-          if (next.view.kind === 'ready') {
-            yearsCacheRef.current = result.years;
-            syncSharePath(displayTicker);
-            if (result.classification?.scheme === 'gics') {
-              void fetchSectorSnapshot().then((snap) => {
-                if (snap && flowRef.current.requestId === requestId) {
-                  startTransition(() => setSectorSnap(snap));
-                }
-              });
-            }
-          }
-          return;
-        } catch (err) {
-          if (!stillCurrent()) return;
-          const aborted =
-            controller.signal.aborted ||
-            (err instanceof DOMException &&
-              (err.name === 'AbortError' || err.name === 'TimeoutError')) ||
-            (err instanceof Error &&
-              (err.name === 'AbortError' || err.name === 'TimeoutError'));
-          const next = dispatchFlow({
-            type: 'timeout',
-            requestId,
-            message: ANALYZE_TIMEOUT_MESSAGE,
-          });
-          if (next.view.kind === 'waiting') continue;
-          if (!aborted) {
-            console.error('Error fetching data:', err);
-          }
-          return;
-        } finally {
-          if (analyzeAbortRef.current === controller) {
-            analyzeAbortRef.current = null;
-          }
-        }
-      }
-    },
-    [dispatchFlow],
-  );
+  const sectorSnap = initialSectorSnap ?? null;
 
   const handleSearch = () => {
-    void runAnalyze(ticker);
+    const symbol = normalizeTickerSegment(ticker);
+    if (!symbol) return;
+    startTransition(() => {
+      router.push(`/${symbol}`);
+    });
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -457,7 +267,7 @@ export function AnalyzePage({
         />
         <Button
           onClick={handleSearch}
-          disabled={waiting || !ticker.trim()}
+          disabled={waiting || isPending || !ticker.trim()}
         >
           Analyze
         </Button>
