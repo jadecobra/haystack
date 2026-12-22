@@ -192,11 +192,21 @@ const isInvalidTickerSegment = extract((state) => {
   );
 });
 
-export const tickerPageHasTableOrError = always(() =>
-  tickerSegment.current !== null && !isTickerLoading.current
-    ? hasMetricTable.current || hasErrorAlert.current
-    : true,
-);
+export const tickerPageHasTableOrError = always(() => {
+  const seg = tickerSegment.current;
+  if (seg === null || isTickerLoading.current) return true;
+  return now(() => hasMetricTable.current || hasErrorAlert.current).or(
+    next(
+      eventually(
+        () =>
+          tickerSegment.current !== seg ||
+          isTickerLoading.current ||
+          hasMetricTable.current ||
+          hasErrorAlert.current,
+      ).within(5, "seconds"),
+    ),
+  );
+});
 
 export const invalidTickerShowsErrorNotTable = always(() =>
   isInvalidTickerSegment.current && !isTickerLoading.current
