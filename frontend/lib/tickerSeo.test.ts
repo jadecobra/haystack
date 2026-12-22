@@ -85,4 +85,12 @@ describe("normalizeTickerSegment file names (#321)", () => {
     assert.equal(normalizeTickerSegment("CWEN.A"), "CWEN.A");
     assert.equal(normalizeTickerSegment("aapl"), "AAPL");
   });
+
+  it("keeps 9-character alphanumeric segments", () => {
+    assert.equal(normalizeTickerSegment("ABCDEFGHI"), "ABCDEFGHI");
+  });
+
+  it("rejects invalid percent-encoding", () => {
+    assert.equal(normalizeTickerSegment("%E0%A4%A"), null);
+  });
 });

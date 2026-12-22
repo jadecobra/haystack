@@ -1,5 +1,6 @@
 import { always, eventually, next, now } from "@antithesishq/bombadil";
 import { extract } from "@antithesishq/bombadil/browser";
+import { normalizeTickerSegment } from "../../frontend/app/utils/ticker.ts";
 export * from "@antithesishq/bombadil/browser/defaults";
 
 const horizontalOverflow = extract((state) => {
@@ -220,18 +221,7 @@ const isInvalidTickerSegment = extract((state) => {
   }
   const trimmed = pathname.replace(/^\/+/, "");
   if (!trimmed || trimmed.includes("/")) return false;
-  let decoded = trimmed;
-  try {
-    decoded = decodeURIComponent(trimmed);
-  } catch {
-    return true;
-  }
-  const normalized = decoded.toUpperCase().trim();
-  return (
-    !normalized ||
-    normalized.length > 8 ||
-    !/^[A-Z0-9]+$/.test(normalized.replace(/\./g, ""))
-  );
+  return normalizeTickerSegment(trimmed) === null;
 });
 
 export const tickerPageHasTableOrError = always(() => {
@@ -252,14 +242,11 @@ export const tickerPageHasTableOrError = always(() => {
 
 export const invalidTickerShowsErrorNotTable = always(() => {
   const pathname = currentPathname.current;
-  if (!isInvalidTickerSegment.current || isTickerLoading.current) return true;
+  if (!isInvalidTickerSegment.current) return true;
   return now(() => !hasMetricTable.current).or(
     next(
       eventually(
-        () =>
-          currentPathname.current !== pathname ||
-          isTickerLoading.current ||
-          !hasMetricTable.current,
+        () => currentPathname.current !== pathname || !hasMetricTable.current,
       ).within(5, "seconds"),
     ),
   );
