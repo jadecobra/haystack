@@ -245,6 +245,21 @@ function edgarTimeout(message) {
 
 const CLICK_WIDTHS = [390, 1440];
 const CLICK_METRICS_TIMEOUT_MS = 180000;
+const VALID_CLICK_MODES = new Set(['preview', 'prod']);
+const PREVIEW_EXCLUDED_SCENARIOS = new Set();
+
+function resolveClickMode(mode) {
+  const resolved = mode || process.env.CLICK_MODE || 'prod';
+  if (!VALID_CLICK_MODES.has(resolved)) {
+    throw new Error(`unknown click-through mode: ${resolved} (expected 'preview' or 'prod')`);
+  }
+  return resolved;
+}
+
+function shouldRunScenario(mode, id) {
+  if (mode === 'prod') return true;
+  return !PREVIEW_EXCLUDED_SCENARIOS.has(id);
+}
 
 /**
  * SSR renders Analyze disabled. A fill that lands before hydration never reaches React state,
@@ -520,7 +535,8 @@ async function waitForMetrics(page, timeoutMs, bag) {
   if (blank) throw new Error('metrics table values are empty');
 }
 
-async function runClickThrough(options) {
+async function runClickThrough(options = {}) {
+  const mode = resolveClickMode(options.mode);
   const origin = String(options.origin || '').replace(/\/$/, '');
   refuseOrigin(origin);
   const targetOrigin = new URL(origin).origin;
@@ -551,6 +567,7 @@ async function runClickThrough(options) {
     page.setDefaultTimeout(15000);
 
     const record = async (width, id, fn, pathOpts = {}) => {
+      if (!shouldRunScenario(mode, id)) return;
       let attempts = 0;
       const runOnce = async () => {
         attempts += 1;
@@ -863,6 +880,9 @@ module.exports = {
   launchChromium,
   fixtureAnalyzeAllowed,
   analyzeSourceReady,
+  PREVIEW_EXCLUDED_SCENARIOS,
+  resolveClickMode,
+  shouldRunScenario,
 };
 
 async function writeIssueArtifacts(outDir, label, detection, page, routePath) {
@@ -935,6 +955,7 @@ if (require.main === module) (async () => {
     const code = await runClickThrough({
       origin,
       outDir,
+      mode: process.env.CLICK_MODE || 'prod',
       playwright: loadPlaywright(),
     });
     process.exit(code);
