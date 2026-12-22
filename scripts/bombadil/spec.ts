@@ -133,12 +133,18 @@ const homeHasTable = extract((state) =>
   ),
 );
 
-export const homeShowsSearchWithoutTable = always(() =>
-  currentPathname.current === "/"
-    ? homeHasTickerInput.current &&
-      (!homeHasTable.current || isTickerLoading.current)
-    : true,
-);
+export const homeShowsSearchWithoutTable = always(() => {
+  if (currentPathname.current !== "/") return true;
+  return now(() => homeHasTickerInput.current && !homeHasTable.current).or(
+    next(
+      eventually(
+        () =>
+          currentPathname.current !== "/" ||
+          (homeHasTickerInput.current && !homeHasTable.current),
+      ).within(5, "seconds"),
+    ),
+  );
+});
 
 const backtestHasChartAndCaveats = extract((state) => {
   const hasChart = Array.from(
@@ -150,11 +156,18 @@ const backtestHasChartAndCaveats = extract((state) => {
   return hasChart && hasCaveats;
 });
 
-export const backtestPageHasChartAndCaveats = always(() =>
-  currentPathname.current === "/backtest"
-    ? backtestHasChartAndCaveats.current
-    : true,
-);
+export const backtestPageHasChartAndCaveats = always(() => {
+  if (currentPathname.current !== "/backtest") return true;
+  return now(() => backtestHasChartAndCaveats.current).or(
+    next(
+      eventually(
+        () =>
+          currentPathname.current !== "/backtest" ||
+          backtestHasChartAndCaveats.current,
+      ).within(5, "seconds"),
+    ),
+  );
+});
 
 const isTickerLoading = extract((state) =>
   Array.from(
@@ -237,8 +250,17 @@ export const tickerPageHasTableOrError = always(() => {
   );
 });
 
-export const invalidTickerShowsErrorNotTable = always(() =>
-  isInvalidTickerSegment.current && !isTickerLoading.current
-    ? !hasMetricTable.current
-    : true,
-);
+export const invalidTickerShowsErrorNotTable = always(() => {
+  const pathname = currentPathname.current;
+  if (!isInvalidTickerSegment.current || isTickerLoading.current) return true;
+  return now(() => !hasMetricTable.current).or(
+    next(
+      eventually(
+        () =>
+          currentPathname.current !== pathname ||
+          isTickerLoading.current ||
+          !hasMetricTable.current,
+      ).within(5, "seconds"),
+    ),
+  );
+});
