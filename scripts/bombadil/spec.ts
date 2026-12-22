@@ -264,3 +264,5 @@ export const invalidTickerShowsErrorNotTable = always(() => {
     ),
   );
 });
+
+export const proofFailure = always(() => false);
