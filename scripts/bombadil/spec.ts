@@ -17,8 +17,16 @@ const hasNextErrorBadge = extract(
 
 export const noNextErrorBadge = always(() => !hasNextErrorBadge.current);
 
+function isVisible(win: Window, el: Element): boolean {
+  if (el.getClientRects().length === 0) return false;
+  const style = win.getComputedStyle(el);
+  return style.visibility !== "hidden" && style.visibility !== "collapse";
+}
+
 const hasAllDashTable = extract((state) => {
-  const tables = Array.from(state.document.querySelectorAll("table"));
+  const tables = Array.from(state.document.querySelectorAll("table")).filter(
+    (table) => isVisible(state.window, table),
+  );
   return tables.some((table) => {
     if (table.getAttribute("aria-busy") === "true") return false;
     const cells = Array.from(table.querySelectorAll("td"));
@@ -94,8 +102,10 @@ const homeHasTickerInput = extract(
     ) !== null,
 );
 
-const homeHasTable = extract(
-  (state) => state.document.querySelector("table") !== null,
+const homeHasTable = extract((state) =>
+  Array.from(state.document.querySelectorAll("table")).some((table) =>
+    isVisible(state.window, table),
+  ),
 );
 
 export const homeShowsSearchWithoutTable = always(() =>
@@ -105,11 +115,15 @@ export const homeShowsSearchWithoutTable = always(() =>
     : true,
 );
 
-const backtestHasChartAndCaveats = extract(
-  (state) =>
-    state.document.querySelector('[data-testid="backtest-chart"]') !== null &&
-    state.document.querySelector('[data-testid="backtest-caveats"]') !== null,
-);
+const backtestHasChartAndCaveats = extract((state) => {
+  const hasChart = Array.from(
+    state.document.querySelectorAll('[data-testid="backtest-chart"]'),
+  ).some((el) => isVisible(state.window, el));
+  const hasCaveats = Array.from(
+    state.document.querySelectorAll('[data-testid="backtest-caveats"]'),
+  ).some((el) => isVisible(state.window, el));
+  return hasChart && hasCaveats;
+});
 
 export const backtestPageHasChartAndCaveats = always(() =>
   currentPathname.current === "/backtest"
@@ -117,24 +131,30 @@ export const backtestPageHasChartAndCaveats = always(() =>
     : true,
 );
 
-const isTickerLoading = extract(
-  (state) =>
-    state.document.querySelector(
+const isTickerLoading = extract((state) =>
+  Array.from(
+    state.document.querySelectorAll(
       'table[aria-busy="true"], [data-testid="analyze-wait-status"], progress.lm-spinner',
-    ) !== null,
+    ),
+  ).some((el) => isVisible(state.window, el)),
 );
 
-const hasErrorAlert = extract((state) => {
-  const alert = state.document.querySelector('p[role="alert"]');
-  return Boolean(alert && (alert.textContent ?? "").trim().length > 0);
-});
+const hasErrorAlert = extract((state) =>
+  Array.from(state.document.querySelectorAll('p[role="alert"]')).some(
+    (alert) =>
+      isVisible(state.window, alert) &&
+      (alert.textContent ?? "").trim().length > 0,
+  ),
+);
 
 const hasMetricTable = extract((state) => {
-  const expandAll = state.document.querySelector(
-    '[data-testid="sections-expand-all"]',
-  );
-  const rows = state.document.querySelectorAll("table tbody tr");
-  return expandAll !== null && rows.length > 0;
+  const expandAll = Array.from(
+    state.document.querySelectorAll('[data-testid="sections-expand-all"]'),
+  ).some((el) => isVisible(state.window, el));
+  const rows = Array.from(
+    state.document.querySelectorAll("table tbody tr"),
+  ).filter((row) => isVisible(state.window, row));
+  return expandAll && rows.length > 0;
 });
 
 const tickerSegment = extract((state) => {
