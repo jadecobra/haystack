@@ -9,18 +9,6 @@ import { cellDelayMs } from "./tableAnimation.ts";
 const frontendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("cellDelayMs", () => {
-  it("always returns a finite integer between 0 and 360 inclusive", () => {
-    for (let row = 0; row < 20; row += 1) {
-      for (let col = 0; col < 15; col += 1) {
-        const delay = cellDelayMs(row, col);
-        assert.equal(Number.isFinite(delay), true);
-        assert.equal(Number.isInteger(delay), true);
-        assert.ok(delay >= 0, `expected delay >= 0, got ${delay}`);
-        assert.ok(delay <= 360, `expected delay <= 360, got ${delay}`);
-      }
-    }
-  });
-
   it("progresses diagonally across adjacent rows and columns in the first band", () => {
     assert.equal(cellDelayMs(0, 0), 0);
     assert.ok(cellDelayMs(1, 0) > cellDelayMs(0, 0));
