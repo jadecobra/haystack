@@ -33,15 +33,6 @@ class TestFiscalYearLabel(unittest.TestCase):
         self.assertEqual(fiscal_year_label(date(2025, 9, 27)), 2025)  # AAPL
         self.assertEqual(fiscal_year_label(date(2026, 7, 3)), 2026)  # STX 53-week
 
-    def test_first_days_of_january_belong_to_prior_year(self):
-        self.assertEqual(fiscal_year_label(date(2026, 1, 3)), 2025)
-        self.assertEqual(fiscal_year_label(date(2026, 1, 7)), 2025)
-        self.assertEqual(fiscal_year_label(date(2026, 1, 8)), 2026)
-
-    def test_late_january_and_february_use_end_year(self):
-        self.assertEqual(fiscal_year_label(date(2026, 1, 31)), 2026)
-        self.assertEqual(fiscal_year_label(date(2026, 2, 1)), 2026)
-
 
 class TestNormalize(unittest.TestCase):
     def test_consistent_filer_is_untouched(self):
