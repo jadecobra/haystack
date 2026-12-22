@@ -37,6 +37,22 @@ const hasAllDashTable = extract((state) => {
 
 export const noAllDashTable = always(() => !hasAllDashTable.current);
 
+type WindowLocation = {
+  origin: string;
+  pathname: string;
+  search: string;
+};
+
+function readLocation(win: Window | null | undefined): WindowLocation | null {
+  const loc = win?.location;
+  if (!loc) return null;
+  const { origin, pathname, search } = loc;
+  if (!origin || origin === "null" || !pathname || !pathname.startsWith("/")) {
+    return null;
+  }
+  return { origin, pathname, search: search ?? "" };
+}
+
 const clickedNavTarget = extract((state) => {
   const action = state.lastAction;
   if (!action || typeof action !== "object" || !("Click" in action)) {
@@ -46,20 +62,27 @@ const clickedNavTarget = extract((state) => {
   if (fp.tag.toLowerCase() !== "a" || !fp.href) {
     return null;
   }
-  const origin = state.window.location.origin;
-  const resolved = new URL(fp.href, origin);
-  if (resolved.origin !== origin) {
+  const loc = readLocation(state.window);
+  if (!loc) return null;
+  let resolved: URL;
+  try {
+    resolved = new URL(fp.href, loc.origin);
+  } catch {
     return null;
   }
-  if (resolved.hash && resolved.pathname === state.window.location.pathname) {
+  if (resolved.origin !== loc.origin) {
+    return null;
+  }
+  if (resolved.hash && resolved.pathname === loc.pathname) {
     return null;
   }
   return resolved.pathname + resolved.search;
 });
 
-const currentPath = extract(
-  (state) => state.window.location.pathname + state.window.location.search,
-);
+const currentPath = extract((state) => {
+  const loc = readLocation(state.window);
+  return loc ? loc.pathname + loc.search : null;
+});
 
 const navInterrupted = extract((state) => {
   const action = state.lastAction;
@@ -93,7 +116,9 @@ const RESERVED_PATHS = new Set([
   "/backtest",
 ]);
 
-const currentPathname = extract((state) => state.window.location.pathname);
+const currentPathname = extract(
+  (state) => readLocation(state.window)?.pathname ?? null,
+);
 
 const homeHasTickerInput = extract(
   (state) =>
@@ -158,7 +183,9 @@ const hasMetricTable = extract((state) => {
 });
 
 const tickerSegment = extract((state) => {
-  const pathname = state.window.location.pathname;
+  const loc = readLocation(state.window);
+  if (!loc) return null;
+  const { pathname } = loc;
   if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
     return null;
   }
@@ -172,7 +199,9 @@ const tickerSegment = extract((state) => {
 });
 
 const isInvalidTickerSegment = extract((state) => {
-  const pathname = state.window.location.pathname;
+  const loc = readLocation(state.window);
+  if (!loc) return false;
+  const { pathname } = loc;
   if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
     return false;
   }
