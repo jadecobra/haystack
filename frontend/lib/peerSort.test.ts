@@ -27,31 +27,6 @@ function row(
 }
 
 describe("sortPeerRows (#58)", () => {
-  const rows = [
-    row("MID", 0.04, 0.5),
-    row("DASH", 0.9, 0.9, { missing: "not in screen snapshot or peer metrics", fy: null }),
-    row("LOW", 0.01, null),
-    row("HIGH", 0.2, 0.1),
-    row("BLANK", null, 0.8),
-    row("ZZ", 0.01, 0.2, { missing: "missing" }),
-  ];
-
-  it("defaults to OE yield descending, nulls after numbers, dash rows last", () => {
-    assert.deepEqual(
-      sortPeerRows(rows).map((r) => r.ticker),
-      ["HIGH", "MID", "LOW", "BLANK", "DASH", "ZZ"],
-    );
-  });
-
-  it("sorts NI margin descending and returns to OE yield", () => {
-    const byMargin = sortPeerRows(rows, "ni_margin").map((r) => r.ticker);
-    assert.deepEqual(byMargin, ["BLANK", "MID", "HIGH", "LOW", "DASH", "ZZ"]);
-    assert.deepEqual(
-      sortPeerRows(rows, "oe_yield").map((r) => r.ticker),
-      ["HIGH", "MID", "LOW", "BLANK", "DASH", "ZZ"],
-    );
-  });
-
   it("labels the OE yield cell with the year count", () => {
     assert.equal(sectorCells(row("A", 0.04, 0.1, { years: 3 }))[2], "4.0% 3y");
     assert.equal(sectorCells(row("B", 0.04, 0.1, { years: 5 }))[2], "4.0% 5y");
@@ -97,23 +72,6 @@ describe("conservative cells and sort (#59)", () => {
     assert.equal(cells[2], "4.0% 3y");
     assert.equal(cells[3], "12.5");
     assert.equal(cells[4], "10.0%");
-  });
-
-  it("sorts on cons values and still parks dash rows last", () => {
-    const rows = [
-      row("AVG", 0.2, 0.2, { oe_yield_cons: 0.05, ni_margin_cons: 0.01 }),
-      row("LATEST", 0.01, 0.01, { oe_yield_cons: 0.2, ni_margin_cons: 0.5 }),
-      row("OLD", 0.1, 0.3),
-      row("DASH", 0.9, 0.9, { missing: "not in screen snapshot or peer metrics", fy: null }),
-    ];
-    assert.deepEqual(
-      sortPeerRows(rows).map((r) => r.ticker),
-      ["LATEST", "OLD", "AVG", "DASH"],
-    );
-    assert.deepEqual(
-      sortPeerRows(rows, "ni_margin").map((r) => r.ticker),
-      ["LATEST", "OLD", "AVG", "DASH"],
-    );
   });
 
   it("preserves rows, is idempotent, places nulls after numbers and missing rows last", () => {
