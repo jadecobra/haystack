@@ -13,13 +13,21 @@ export function gtagScriptSrc(measurementId: string = GA_MEASUREMENT_ID): string
   return `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
 }
 
-/** SPA navigations. The initial view is the gtag config page_view. */
-export function pageViewArgs(pagePath: string): ["event", "page_view", { page_path: string; send_to: string }] {
+/** Inline boot script gated by GA_HOSTNAME. Enhanced Measurement tracks SPA route changes. */
+export function ga4InitScript(): string {
   return [
-    "event",
-    "page_view",
-    { page_path: pagePath, send_to: GA_MEASUREMENT_ID },
-  ];
+    `if (window.location.hostname === ${JSON.stringify(GA_HOSTNAME)}) {`,
+    `  var loader = document.createElement("script");`,
+    `  loader.src = ${JSON.stringify(gtagScriptSrc())};`,
+    `  loader.async = true;`,
+    `  document.head.appendChild(loader);`,
+    `  window.dataLayer = window.dataLayer || [];`,
+    `  function gtag(){dataLayer.push(arguments);}`,
+    `  window.gtag = gtag;`,
+    `  gtag("js", new Date());`,
+    `  gtag("config", ${JSON.stringify(GA_MEASUREMENT_ID)});`,
+    `}`,
+  ].join("\n");
 }
 
 export const VERCEL_APP_HOST = "longmuch.vercel.app";

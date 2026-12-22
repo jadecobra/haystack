@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  GA_HOSTNAME,
   GA_MEASUREMENT_ID,
+  ga4InitScript,
   gtagScriptSrc,
-  pageViewArgs,
   shouldLoadGa4,
   vercelAppRedirect,
 } from "./ga4.ts";
@@ -26,17 +27,12 @@ describe("GA4 hostname gate (#63)", () => {
     );
   });
 
-  it("sends page_view with the next path on a client route change", () => {
-    assert.deepEqual(pageViewArgs("/AAPL"), [
-      "event",
-      "page_view",
-      { page_path: "/AAPL", send_to: "G-RBK1ZGN2HX" },
-    ]);
-    assert.deepEqual(pageViewArgs("/screen"), [
-      "event",
-      "page_view",
-      { page_path: "/screen", send_to: "G-RBK1ZGN2HX" },
-    ]);
+  it("gates the inline init script on GA_HOSTNAME and configures G-RBK1ZGN2HX", () => {
+    const script = ga4InitScript();
+    assert.ok(script.includes(`window.location.hostname === "${GA_HOSTNAME}"`));
+    assert.ok(script.includes(gtagScriptSrc()));
+    assert.ok(script.includes(`gtag("config", "${GA_MEASUREMENT_ID}")`));
+    assert.ok(!script.includes("page_view"));
   });
 });
 

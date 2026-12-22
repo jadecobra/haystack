@@ -382,7 +382,7 @@ const noCommentsPlugin = {
 export const EFFECT_AND_TIMER_ALLOWLIST = {
   "app/analyze-page.tsx": { useEffect: 0, setTimeout: 0, setInterval: 0 },
   "app/components/google-analytics.tsx": {
-    useEffect: 1,
+    useEffect: 0,
     setTimeout: 0,
     setInterval: 0,
   },
