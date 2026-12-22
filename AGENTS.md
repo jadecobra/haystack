@@ -29,6 +29,7 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 ## Where to go next
 
 - Read [spec.md](spec.md) for product behavior, SEC rules, and the 40 locked metric labels.
+- Read [docs/PRINCIPLES.md](docs/PRINCIPLES.md) for how we investigate failures and track codebase-wide patterns.
 - Read [docs/CONTEXT.md](docs/CONTEXT.md) before changing schemas, workflows, snapshots, or UI selectors.
 - Read [docs/adr/](docs/adr/) for post-filing splits and NASDAQ ICB taxonomy decisions.
 - Read [.cursor/skills/verify-haystack/SKILL.md](.cursor/skills/verify-haystack/SKILL.md) before driving isolated dev servers or `live-origin`.
