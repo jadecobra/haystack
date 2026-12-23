@@ -14,10 +14,13 @@ from hypothesis import strategies as st
 from app import sources
 from app.edgar import (
     MATERIAL_INTEREST_PCT_OF_REVENUE,
+    _compose_capex,
     _owner_earnings,
+    _resolve_ocf,
     apply_market_splits,
     compose_debt,
     fiscal_year_label,
+    map_companyfacts_to_statements,
 )
 from app.metrics import (
     CLOSE_YIELD_LABELS,
@@ -760,7 +763,7 @@ def test_fiscal_year_label_january_cutoff(end: date) -> None:
     assert fiscal_year_label(end) == expected
 
 
-def _debt_usd(fy: int, val: float) -> dict[str, object]:
+def _fy_usd(fy: int, val: float) -> dict[str, Any]:
     return {
         "end": f"{fy}-12-31",
         "val": val,
@@ -771,10 +774,22 @@ def _debt_usd(fy: int, val: float) -> dict[str, object]:
     }
 
 
-def _debt_gaap(**tags: list[dict[str, object]]) -> dict[str, object]:
+def _us_gaap(**tags: list[dict[str, Any]]) -> dict[str, Any]:
     return {tag: {"units": {"USD": entries}} for tag, entries in tags.items()}
 
 
+def _companyfacts(**tags: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"facts": {"us-gaap": _us_gaap(**tags)}}
+
+
+_OPT_AMOUNT = st.one_of(st.none(), _FINITE_AMOUNT)
+_BOUNDED_AMOUNT = st.floats(
+    min_value=-1e6,
+    max_value=1e6,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_OPT_BOUNDED_AMOUNT = st.one_of(st.none(), _BOUNDED_AMOUNT)
 _NON_NEG_DEBT = st.floats(
     min_value=0.0,
     max_value=1e9,
@@ -797,11 +812,11 @@ def test_compose_debt_ladder_priority_and_non_overlapping(
     cp: float,
 ) -> None:
     totals, states = compose_debt(
-        _debt_gaap(
-            LongTermDebt=[_debt_usd(2024, ltd)],
-            ShortTermBorrowings=[_debt_usd(2024, stb)],
-            DebtCurrent=[_debt_usd(2024, debt_current)],
-            CommercialPaper=[_debt_usd(2024, cp)],
+        _us_gaap(
+            LongTermDebt=[_fy_usd(2024, ltd)],
+            ShortTermBorrowings=[_fy_usd(2024, stb)],
+            DebtCurrent=[_fy_usd(2024, debt_current)],
+            CommercialPaper=[_fy_usd(2024, cp)],
         )
     )
     expected = ltd + stb
@@ -819,10 +834,10 @@ def test_compose_debt_interest_materiality_downgrades_zero_only(
     interest: float,
 ) -> None:
     totals, states = compose_debt(
-        _debt_gaap(
-            LongTermDebt=[_debt_usd(2024, 0.0)],
-            Revenues=[_debt_usd(2024, revenue)],
-            InterestExpense=[_debt_usd(2024, interest)],
+        _us_gaap(
+            LongTermDebt=[_fy_usd(2024, 0.0)],
+            Revenues=[_fy_usd(2024, revenue)],
+            InterestExpense=[_fy_usd(2024, interest)],
         )
     )
     assert totals[2024] == 0.0
@@ -830,6 +845,353 @@ def test_compose_debt_interest_materiality_downgrades_zero_only(
         "unknown" if interest > MATERIAL_INTEREST_PCT_OF_REVENUE * revenue else "zero"
     )
     assert states[2024] == expected_state
+
+
+def _capex_gaap(
+    sign: float,
+    *,
+    combined: float | None = None,
+    ppe: float | None = None,
+    productive: float | None = None,
+    software: float | None = None,
+) -> dict[str, Any]:
+    tags: dict[str, list[dict[str, Any]]] = {}
+    if combined is not None:
+        tags["PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets"] = [
+            _fy_usd(2024, sign * combined)
+        ]
+    if ppe is not None:
+        tags["PaymentsToAcquirePropertyPlantAndEquipment"] = [_fy_usd(2024, sign * ppe)]
+    if productive is not None:
+        tags["PaymentsToAcquireProductiveAssets"] = [_fy_usd(2024, sign * productive)]
+    if software is not None:
+        tags["PaymentsToDevelopSoftware"] = [_fy_usd(2024, sign * software)]
+    return _us_gaap(**tags)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    combined=_FINITE_AMOUNT,
+    ppe=_OPT_AMOUNT,
+    productive=_OPT_AMOUNT,
+    software=_OPT_AMOUNT,
+)
+def test_compose_capex_combined_wins_and_uses_abs(
+    combined: float,
+    ppe: float | None,
+    productive: float | None,
+    software: float | None,
+) -> None:
+    capex = _compose_capex(
+        _capex_gaap(1.0, combined=combined, ppe=ppe, productive=productive, software=software)
+    )
+    assert capex[2024] == abs(combined)
+    assert capex == _compose_capex(
+        _capex_gaap(-1.0, combined=combined, ppe=ppe, productive=productive, software=software)
+    )
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ppe=_OPT_AMOUNT,
+    productive=_OPT_AMOUNT,
+    software=_OPT_AMOUNT,
+)
+def test_compose_capex_ppe_productive_and_software_fallbacks(
+    ppe: float | None,
+    productive: float | None,
+    software: float | None,
+) -> None:
+    capex = _compose_capex(_capex_gaap(1.0, ppe=ppe, productive=productive, software=software))
+    assert capex == _compose_capex(
+        _capex_gaap(-1.0, ppe=ppe, productive=productive, software=software)
+    )
+    sw = abs(software) if software is not None else 0.0
+    if ppe is not None:
+        expected = abs(ppe) + sw
+    elif productive is not None:
+        expected = abs(productive) + sw
+    elif software is not None:
+        expected = sw
+    else:
+        assert 2024 not in capex
+        return
+
+    scale = max(1.0, expected)
+    assert capex[2024] >= 0.0
+    assert math.isclose(capex[2024], expected, rel_tol=1e-9, abs_tol=1e-9 * scale)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    reported=_BOUNDED_AMOUNT,
+    d_cash=_BOUNDED_AMOUNT,
+    cfi=_BOUNDED_AMOUNT,
+    cff=_BOUNDED_AMOUNT,
+    fx=_BOUNDED_AMOUNT,
+    ni=_BOUNDED_AMOUNT,
+    da=_BOUNDED_AMOUNT,
+    ar_prev=_BOUNDED_AMOUNT,
+    ar_curr=_BOUNDED_AMOUNT,
+)
+def test_resolve_ocf_reported_wins_over_fallbacks(
+    reported: float,
+    d_cash: float,
+    cfi: float,
+    cff: float,
+    fx: float,
+    ni: float,
+    da: float,
+    ar_prev: float,
+    ar_curr: float,
+) -> None:
+    us_gaap = _us_gaap(
+        NetCashProvidedByUsedInOperatingActivities=[_fy_usd(2024, reported)],
+        CashAndCashEquivalentsPeriodIncreaseDecrease=[_fy_usd(2024, d_cash)],
+        NetCashProvidedByUsedInInvestingActivities=[_fy_usd(2024, cfi)],
+        NetCashProvidedByUsedInFinancingActivities=[_fy_usd(2024, cff)],
+        EffectOfExchangeRateOnCashAndCashEquivalents=[_fy_usd(2024, fx)],
+        AccountsReceivableNetCurrent=[_fy_usd(2023, ar_prev), _fy_usd(2024, ar_curr)],
+    )
+    ocf = _resolve_ocf(us_gaap, {2024: ni}, {2024: da})
+    assert ocf[2024] == reported
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    d_cash=_BOUNDED_AMOUNT,
+    cfi=_BOUNDED_AMOUNT,
+    cff=_BOUNDED_AMOUNT,
+    fx=_OPT_BOUNDED_AMOUNT,
+    ni=_BOUNDED_AMOUNT,
+    da=_BOUNDED_AMOUNT,
+    ar_prev=_BOUNDED_AMOUNT,
+    ar_curr=_BOUNDED_AMOUNT,
+)
+def test_resolve_ocf_cash_identity_fallback(
+    d_cash: float,
+    cfi: float,
+    cff: float,
+    fx: float | None,
+    ni: float,
+    da: float,
+    ar_prev: float,
+    ar_curr: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "CashAndCashEquivalentsPeriodIncreaseDecrease": [_fy_usd(2024, d_cash)],
+        "NetCashProvidedByUsedInInvestingActivities": [_fy_usd(2024, cfi)],
+        "NetCashProvidedByUsedInFinancingActivities": [_fy_usd(2024, cff)],
+        "AccountsReceivableNetCurrent": [_fy_usd(2023, ar_prev), _fy_usd(2024, ar_curr)],
+    }
+    if fx is not None:
+        tags["EffectOfExchangeRateOnCashAndCashEquivalents"] = [_fy_usd(2024, fx)]
+    ocf = _resolve_ocf(_us_gaap(**tags), {2024: ni}, {2024: da})
+    fx_val = fx if fx is not None else 0.0
+    expected = d_cash - cfi - cff - fx_val
+    scale = max(1.0, abs(d_cash), abs(cfi), abs(cff), abs(fx_val))
+    assert math.isclose(ocf[2024], expected, rel_tol=1e-9, abs_tol=1e-9 * scale)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    da=_BOUNDED_AMOUNT,
+    ar_prev=_BOUNDED_AMOUNT,
+    delta_ar=_BOUNDED_AMOUNT,
+    inv_prev=_BOUNDED_AMOUNT,
+    delta_inv=_BOUNDED_AMOUNT,
+    ap_prev=_BOUNDED_AMOUNT,
+    delta_ap=_BOUNDED_AMOUNT,
+    pair_mask=st.integers(min_value=1, max_value=7),
+)
+def test_resolve_ocf_accrual_rebuild_wc_identity(
+    ni: float,
+    da: float,
+    ar_prev: float,
+    delta_ar: float,
+    inv_prev: float,
+    delta_inv: float,
+    ap_prev: float,
+    delta_ap: float,
+    pair_mask: int,
+) -> None:
+    use_ar = bool(pair_mask & 1)
+    use_inv = bool(pair_mask & 2)
+    use_ap = bool(pair_mask & 4)
+    tags: dict[str, list[dict[str, Any]]] = {}
+    if use_ar:
+        tags["AccountsReceivableNetCurrent"] = [
+            _fy_usd(2023, ar_prev),
+            _fy_usd(2024, ar_prev + delta_ar),
+        ]
+    if use_inv:
+        tags["InventoryNet"] = [
+            _fy_usd(2023, inv_prev),
+            _fy_usd(2024, inv_prev + delta_inv),
+        ]
+    if use_ap:
+        tags["AccountsPayableCurrent"] = [
+            _fy_usd(2023, ap_prev),
+            _fy_usd(2024, ap_prev + delta_ap),
+        ]
+
+    ocf = _resolve_ocf(_us_gaap(**tags), {2024: ni}, {2024: da})
+    expected = (
+        ni
+        + da
+        - (delta_ar if use_ar else 0.0)
+        - (delta_inv if use_inv else 0.0)
+        + (delta_ap if use_ap else 0.0)
+    )
+    scale = max(
+        1.0,
+        abs(ni),
+        abs(da),
+        abs(ar_prev),
+        abs(delta_ar),
+        abs(inv_prev),
+        abs(delta_inv),
+        abs(ap_prev),
+        abs(delta_ap),
+    )
+    assert math.isclose(ocf[2024], expected, rel_tol=1e-9, abs_tol=1e-9 * scale)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    da=_BOUNDED_AMOUNT,
+    d_cash=_OPT_BOUNDED_AMOUNT,
+    cfi=_OPT_BOUNDED_AMOUNT,
+    single_year=st.sampled_from([2023, 2024]),
+    ar_val=_OPT_BOUNDED_AMOUNT,
+    inv_val=_OPT_BOUNDED_AMOUNT,
+    ap_val=_OPT_BOUNDED_AMOUNT,
+)
+def test_resolve_ocf_refuses_ni_plus_da_without_wc_pairs(
+    ni: float,
+    da: float,
+    d_cash: float | None,
+    cfi: float | None,
+    single_year: int,
+    ar_val: float | None,
+    inv_val: float | None,
+    ap_val: float | None,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {}
+    if d_cash is not None:
+        tags["CashAndCashEquivalentsPeriodIncreaseDecrease"] = [_fy_usd(2024, d_cash)]
+    if cfi is not None:
+        tags["NetCashProvidedByUsedInInvestingActivities"] = [_fy_usd(2024, cfi)]
+    if ar_val is not None:
+        tags["AccountsReceivableNetCurrent"] = [_fy_usd(single_year, ar_val)]
+    if inv_val is not None:
+        tags["InventoryNet"] = [_fy_usd(single_year, inv_val)]
+    if ap_val is not None:
+        tags["AccountsPayableCurrent"] = [_fy_usd(single_year, ap_val)]
+
+    ocf = _resolve_ocf(_us_gaap(**tags), {2024: ni}, {2024: da})
+    assert 2024 not in ocf
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni_2023=_BOUNDED_AMOUNT,
+    ni_2024=_BOUNDED_AMOUNT,
+    ocf_val=_OPT_BOUNDED_AMOUNT,
+    capex_val=_OPT_BOUNDED_AMOUNT,
+    da_val=_OPT_BOUNDED_AMOUNT,
+)
+def test_map_statements_financial_sets_owner_earnings_to_net_income(
+    ni_2023: float,
+    ni_2024: float,
+    ocf_val: float | None,
+    capex_val: float | None,
+    da_val: float | None,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "NetIncomeLoss": [_fy_usd(2023, ni_2023), _fy_usd(2024, ni_2024)],
+    }
+    if ocf_val is not None:
+        tags["NetCashProvidedByUsedInOperatingActivities"] = [_fy_usd(2024, ocf_val)]
+    if capex_val is not None:
+        tags["PaymentsToAcquirePropertyPlantAndEquipment"] = [_fy_usd(2024, capex_val)]
+    if da_val is not None:
+        tags["DepreciationAndAmortization"] = [_fy_usd(2024, da_val)]
+
+    _, statements = map_companyfacts_to_statements(_companyfacts(**tags), financial=True)
+    assert statements[2023]["owner_earnings"] == ni_2023
+    assert statements[2024]["owner_earnings"] == ni_2024
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    ocf_val=_BOUNDED_AMOUNT,
+    capex_val=_BOUNDED_AMOUNT,
+    da_val=_BOUNDED_AMOUNT,
+    maint_mode=st.sampled_from(["both", "capex_only", "da_only"]),
+)
+def test_map_statements_nonfinancial_ocf_minus_maint(
+    ni: float,
+    ocf_val: float,
+    capex_val: float,
+    da_val: float,
+    maint_mode: str,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "NetIncomeLoss": [_fy_usd(2024, ni)],
+        "NetCashProvidedByUsedInOperatingActivities": [_fy_usd(2024, ocf_val)],
+    }
+    if maint_mode in ("both", "capex_only"):
+        tags["PaymentsToAcquirePropertyPlantAndEquipment"] = [_fy_usd(2024, capex_val)]
+    if maint_mode in ("both", "da_only"):
+        tags["DepreciationAndAmortization"] = [_fy_usd(2024, da_val)]
+
+    _, statements = map_companyfacts_to_statements(_companyfacts(**tags), financial=False)
+    if maint_mode == "both":
+        maint = min(abs(capex_val), abs(da_val))
+    elif maint_mode == "capex_only":
+        maint = abs(capex_val)
+    else:
+        maint = abs(da_val)
+
+    expected = ocf_val - maint
+    actual = statements[2024]["owner_earnings"]
+    assert actual is not None
+    scale = max(1.0, abs(ocf_val), maint)
+    assert math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-9 * scale)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    ocf_val=_BOUNDED_AMOUNT,
+    capex_val=_OPT_BOUNDED_AMOUNT,
+    da_val=_OPT_BOUNDED_AMOUNT,
+    missing_mode=st.sampled_from(["no_ocf", "no_maint", "neither"]),
+)
+def test_map_statements_missing_ocf_or_maint_yields_none(
+    ni: float,
+    ocf_val: float,
+    capex_val: float | None,
+    da_val: float | None,
+    missing_mode: str,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "NetIncomeLoss": [_fy_usd(2024, ni)],
+    }
+    if missing_mode == "no_maint":
+        tags["NetCashProvidedByUsedInOperatingActivities"] = [_fy_usd(2024, ocf_val)]
+    elif missing_mode == "no_ocf":
+        if capex_val is not None:
+            tags["PaymentsToAcquirePropertyPlantAndEquipment"] = [_fy_usd(2024, capex_val)]
+        if da_val is not None:
+            tags["DepreciationAndAmortization"] = [_fy_usd(2024, da_val)]
+
+    _, statements = map_companyfacts_to_statements(_companyfacts(**tags), financial=False)
+    assert statements[2024]["owner_earnings"] is None
 
 
 @settings(deadline=None, max_examples=100)
