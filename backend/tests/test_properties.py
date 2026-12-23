@@ -45,6 +45,7 @@ from app.payback import (
     treasury_payback_years,
 )
 from app.quote import Split
+from app.tags import TAG_PREFS
 
 DOLLAR_FIELDS = (
     "revenue",
@@ -1146,6 +1147,505 @@ def test_compose_debt_interest_materiality_downgrades_zero_only(
         "unknown" if interest > MATERIAL_INTEREST_PCT_OF_REVENUE * revenue else "zero"
     )
     assert states[2024] == expected_state
+
+
+_POS_DEBT = st.floats(
+    min_value=0.01,
+    max_value=1e9,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_OPT_POS_DEBT = st.one_of(st.none(), _POS_DEBT)
+_DEBT_TOTAL_TAG_SET = frozenset(
+    {
+        "LongTermDebt",
+        "DebtLongtermAndShorttermCombinedAmount",
+        "LongTermDebtAndCapitalLeaseObligations",
+        "DebtInstrumentCarryingAmount",
+    }
+)
+_PARTIAL_DEBT_TAGS = tuple(
+    tag for tag in TAG_PREFS["debt_ladder"] if tag not in _DEBT_TOTAL_TAG_SET
+)
+_OVERLAPPING_NOTES_TAGS = (
+    "ConvertibleLongTermNotesPayable",
+    "ConvertibleDebtNoncurrent",
+    "NotesPayable",
+    "SeniorNotes",
+    "UnsecuredDebt",
+    "UnsecuredLongTermDebt",
+    "OtherLongTermDebtNoncurrent",
+)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    values=st.tuples(
+        _OPT_POS_DEBT,
+        _OPT_POS_DEBT,
+        _OPT_POS_DEBT,
+        _OPT_POS_DEBT,
+        _OPT_POS_DEBT,
+        _OPT_POS_DEBT,
+    ).filter(any),
+)
+def test_compose_debt_noncurrent_plus_maturities_and_short_term(
+    values: tuple[float | None, ...],
+) -> None:
+    lt_nc, lt_cap, cur_mat, cur_cap, stb, cp = values
+    tags: dict[str, list[dict[str, Any]]] = {}
+    for tag, val in (
+        ("LongTermDebtNoncurrent", lt_nc),
+        ("LongTermDebtAndCapitalLeaseObligations", lt_cap),
+        ("LongTermDebtCurrent", cur_mat),
+        ("LongTermDebtAndCapitalLeaseObligationsCurrent", cur_cap),
+        ("ShortTermBorrowings", stb),
+        ("CommercialPaper", cp),
+    ):
+        if val is not None:
+            tags[tag] = [_fy_usd(2024, val)]
+
+    totals, states = compose_debt(_us_gaap(**tags))
+    expected_noncurrent = lt_nc if lt_nc is not None else (lt_cap or 0.0)
+    expected_current = cur_mat if cur_mat is not None else (cur_cap or 0.0)
+    expected_short = stb if stb is not None else (cp or 0.0)
+    expected = expected_noncurrent + expected_current + expected_short
+    assert math.isclose(totals[2024], expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert states[2024] == "positive"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    noncurrent=_OPT_POS_DEBT,
+    debt_current=_POS_DEBT,
+    cur_mat=_OPT_POS_DEBT,
+    cur_cap=_OPT_POS_DEBT,
+    stb=_OPT_POS_DEBT,
+    cp=_OPT_POS_DEBT,
+)
+def test_compose_debt_debt_current_replaces_maturities_and_short_borrowings(
+    noncurrent: float | None,
+    debt_current: float,
+    cur_mat: float | None,
+    cur_cap: float | None,
+    stb: float | None,
+    cp: float | None,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "DebtCurrent": [_fy_usd(2024, debt_current)],
+    }
+    for tag, val in (
+        ("LongTermDebtNoncurrent", noncurrent),
+        ("LongTermDebtCurrent", cur_mat),
+        ("LongTermDebtAndCapitalLeaseObligationsCurrent", cur_cap),
+        ("ShortTermBorrowings", stb),
+        ("CommercialPaper", cp),
+    ):
+        if val is not None:
+            tags[tag] = [_fy_usd(2024, val)]
+
+    totals, states = compose_debt(_us_gaap(**tags))
+    expected = (noncurrent or 0.0) + debt_current
+    assert math.isclose(totals[2024], expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert states[2024] == "positive"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    liabilities=_FINITE_AMOUNT,
+    revenue=st.floats(min_value=1.0, max_value=1e12, allow_nan=False, allow_infinity=False),
+    interest_tag=st.sampled_from(TAG_PREFS["debt_interest"]),
+    mode=st.sampled_from(["none", "at_boundary", "below", "above"]),
+    fraction=st.floats(min_value=0.0, max_value=0.999, allow_nan=False, allow_infinity=False),
+    excess_mult=st.floats(min_value=1.001, max_value=10.0, allow_nan=False, allow_infinity=False),
+    sign=st.sampled_from([-1.0, 1.0]),
+)
+def test_compose_debt_liabilities_without_ladder_yields_no_total_and_zero_unless_downgraded(
+    liabilities: float,
+    revenue: float,
+    interest_tag: str,
+    mode: str,
+    fraction: float,
+    excess_mult: float,
+    sign: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "Liabilities": [_fy_usd(2024, liabilities)],
+        "Revenues": [_fy_usd(2024, revenue)],
+    }
+    threshold = MATERIAL_INTEREST_PCT_OF_REVENUE * revenue
+    if mode == "at_boundary":
+        tags[interest_tag] = [_fy_usd(2024, sign * threshold)]
+    elif mode == "below":
+        tags[interest_tag] = [_fy_usd(2024, sign * fraction * threshold)]
+    elif mode == "above":
+        tags[interest_tag] = [_fy_usd(2024, sign * excess_mult * threshold)]
+
+    totals, states = compose_debt(_us_gaap(**tags))
+    assert 2024 not in totals
+    assert states[2024] == ("unknown" if mode == "above" else "zero")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    revenue=_OPT_AMOUNT,
+    net_income=_OPT_AMOUNT,
+    interest=_OPT_AMOUNT,
+)
+def test_compose_debt_no_ladder_and_no_liabilities_yields_empty(
+    revenue: float | None,
+    net_income: float | None,
+    interest: float | None,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {}
+    if revenue is not None:
+        tags["Revenues"] = [_fy_usd(2024, revenue)]
+    if net_income is not None:
+        tags["NetIncomeLoss"] = [_fy_usd(2024, net_income)]
+    if interest is not None:
+        tags["InterestExpense"] = [_fy_usd(2024, interest)]
+
+    totals, states = compose_debt(_us_gaap(**tags))
+    assert totals == {}
+    assert states == {}
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    partial_tags=st.lists(
+        st.sampled_from(_PARTIAL_DEBT_TAGS),
+        min_size=1,
+        max_size=4,
+        unique=True,
+    ),
+    liabilities=_OPT_BOUNDED_AMOUNT,
+    revenue=st.floats(min_value=1.0, max_value=1e12, allow_nan=False, allow_infinity=False),
+    interest_mode=st.sampled_from(["none", "immaterial", "material"]),
+)
+def test_compose_debt_partial_zero_with_and_without_liabilities_and_interest(
+    partial_tags: list[str],
+    liabilities: float | None,
+    revenue: float,
+    interest_mode: str,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        tag: [_fy_usd(2024, 0.0)] for tag in partial_tags
+    }
+    tags["Revenues"] = [_fy_usd(2024, revenue)]
+    if liabilities is not None:
+        tags["Liabilities"] = [_fy_usd(2024, liabilities)]
+    if interest_mode == "immaterial":
+        tags["InterestExpense"] = [
+            _fy_usd(2024, 0.5 * MATERIAL_INTEREST_PCT_OF_REVENUE * revenue)
+        ]
+    elif interest_mode == "material":
+        tags["InterestExpense"] = [
+            _fy_usd(2024, 2.0 * MATERIAL_INTEREST_PCT_OF_REVENUE * revenue)
+        ]
+
+    totals, states = compose_debt(_us_gaap(**tags))
+    assert totals[2024] == 0.0
+    expected_state = (
+        "zero" if liabilities is not None and interest_mode != "material" else "unknown"
+    )
+    assert states[2024] == expected_state
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    zero_mode=st.sampled_from(
+        ["liabilities_only", "explicit_total_zero", "partial_zero_with_liabilities"]
+    ),
+    total_tag=st.sampled_from(sorted(_DEBT_TOTAL_TAG_SET)),
+    interest_tag=st.sampled_from(TAG_PREFS["debt_interest"]),
+    interest=st.floats(min_value=1e-4, max_value=1e6, allow_nan=False, allow_infinity=False),
+    rev_mode=st.sampled_from(["missing", "zero", "negative"]),
+    neg_rev=st.floats(min_value=-1e6, max_value=-1.0, allow_nan=False, allow_infinity=False),
+)
+def test_compose_debt_missing_revenue_with_positive_interest_downgrades_zero(
+    zero_mode: str,
+    total_tag: str,
+    interest_tag: str,
+    interest: float,
+    rev_mode: str,
+    neg_rev: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        interest_tag: [_fy_usd(2024, interest)],
+    }
+    if zero_mode == "liabilities_only":
+        tags["Liabilities"] = [_fy_usd(2024, 500.0)]
+    elif zero_mode == "explicit_total_zero":
+        tags[total_tag] = [_fy_usd(2024, 0.0)]
+    else:
+        tags["Liabilities"] = [_fy_usd(2024, 500.0)]
+        tags["ShortTermBorrowings"] = [_fy_usd(2024, 0.0)]
+    if rev_mode == "zero":
+        tags["Revenues"] = [_fy_usd(2024, 0.0)]
+    elif rev_mode == "negative":
+        tags["Revenues"] = [_fy_usd(2024, neg_rev)]
+
+    _totals, states = compose_debt(_us_gaap(**tags))
+    assert states[2024] == "unknown"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    zero_mode=st.sampled_from(["liabilities_only", "explicit_total_zero"]),
+    revenue=st.floats(min_value=1.0, max_value=1e12, allow_nan=False, allow_infinity=False),
+    net_interest=st.floats(min_value=-1e10, max_value=1e10, allow_nan=False, allow_infinity=False),
+)
+def test_compose_debt_interest_income_expense_net_sign(
+    zero_mode: str,
+    revenue: float,
+    net_interest: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "Revenues": [_fy_usd(2024, revenue)],
+        "InterestIncomeExpenseNet": [_fy_usd(2024, net_interest)],
+    }
+    if zero_mode == "liabilities_only":
+        tags["Liabilities"] = [_fy_usd(2024, 500.0)]
+    else:
+        tags["LongTermDebt"] = [_fy_usd(2024, 0.0)]
+
+    _totals, states = compose_debt(_us_gaap(**tags))
+    is_material_expense = (
+        net_interest < 0
+        and abs(net_interest) > MATERIAL_INTEREST_PCT_OF_REVENUE * revenue
+    )
+    assert states[2024] == ("unknown" if is_material_expense else "zero")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    zero_mode=st.sampled_from(["liabilities_only", "explicit_total_zero"]),
+    suffix=st.sampled_from(
+        [
+            "NextTwelveMonths",
+            "InYearTwo",
+            "InYearThree",
+            "InYearFour",
+            "InYearFive",
+            "AfterYearFive",
+            "RemainderOfFiscalYear",
+        ]
+    ),
+    maturity_val=st.floats(min_value=0.0, max_value=1e9, allow_nan=False, allow_infinity=False),
+    revenue=st.floats(min_value=1e6, max_value=1e12, allow_nan=False, allow_infinity=False),
+)
+def test_compose_debt_maturity_schedule_blocks_zero_without_threshold(
+    zero_mode: str,
+    suffix: str,
+    maturity_val: float,
+    revenue: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "Revenues": [_fy_usd(2024, revenue)],
+        f"LongTermDebtMaturitiesRepaymentsOfPrincipal{suffix}": [
+            _fy_usd(2024, maturity_val)
+        ],
+    }
+    if zero_mode == "liabilities_only":
+        tags["Liabilities"] = [_fy_usd(2024, 500.0)]
+    else:
+        tags["LongTermDebt"] = [_fy_usd(2024, 0.0)]
+
+    totals, states = compose_debt(_us_gaap(**tags))
+    if zero_mode == "liabilities_only":
+        assert 2024 not in totals
+    else:
+        assert totals[2024] == 0.0
+    assert states[2024] == ("unknown" if maturity_val > 0 else "zero")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    long_vals=st.dictionaries(
+        st.sampled_from(_OVERLAPPING_NOTES_TAGS),
+        _POS_DEBT,
+        min_size=2,
+        max_size=5,
+    ),
+    short_vals=st.dictionaries(
+        st.sampled_from(("OtherShortTermBorrowings", "LineOfCredit")),
+        _POS_DEBT,
+        min_size=0,
+        max_size=2,
+    ),
+)
+def test_compose_debt_overlapping_notes_take_max_not_sum(
+    long_vals: dict[str, float],
+    short_vals: dict[str, float],
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        tag: [_fy_usd(2024, val)] for tag, val in {**long_vals, **short_vals}.items()
+    }
+    totals, states = compose_debt(_us_gaap(**tags))
+    expected = max(long_vals.values()) + (
+        max(short_vals.values()) if short_vals else 0.0
+    )
+    assert math.isclose(totals[2024], expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert totals[2024] < sum(long_vals.values()) + sum(short_vals.values())
+    assert states[2024] == "positive"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    combined_tag=st.sampled_from(
+        ("DebtLongtermAndShorttermCombinedAmount", "DebtInstrumentCarryingAmount")
+    ),
+    ltd=_POS_DEBT,
+    extra=st.floats(min_value=0.0, max_value=1e9, allow_nan=False, allow_infinity=False),
+)
+def test_compose_debt_combined_tag_wins_over_smaller_long_term_debt(
+    combined_tag: str,
+    ltd: float,
+    extra: float,
+) -> None:
+    combined = ltd + extra
+    totals, states = compose_debt(
+        _us_gaap(
+            **{
+                combined_tag: [_fy_usd(2024, combined)],
+                "LongTermDebt": [_fy_usd(2024, ltd)],
+            }
+        )
+    )
+    assert math.isclose(totals[2024], combined, rel_tol=1e-9, abs_tol=1e-9)
+    assert states[2024] == "positive"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    reported_liab=st.floats(min_value=0.0, max_value=1e9, allow_nan=False, allow_infinity=False),
+    lae=_BOUNDED_AMOUNT,
+    equity=_BOUNDED_AMOUNT,
+    liab_current=_BOUNDED_AMOUNT,
+    debt_frac=st.floats(min_value=0.0, max_value=1.0, allow_nan=False, allow_infinity=False),
+)
+def test_map_statements_reported_liabilities_wins_over_residual_and_current(
+    ni: float,
+    reported_liab: float,
+    lae: float,
+    equity: float,
+    liab_current: float,
+    debt_frac: float,
+) -> None:
+    debt = debt_frac * reported_liab
+    _, statements = map_companyfacts_to_statements(
+        _companyfacts(
+            NetIncomeLoss=[_fy_usd(2024, ni)],
+            Liabilities=[_fy_usd(2024, reported_liab)],
+            LiabilitiesAndStockholdersEquity=[_fy_usd(2024, lae)],
+            StockholdersEquity=[_fy_usd(2024, equity)],
+            LiabilitiesCurrent=[_fy_usd(2024, liab_current)],
+            LongTermDebt=[_fy_usd(2024, debt)],
+        )
+    )
+    assert statements[2024]["total_liabilities"] == reported_liab
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    se=_BOUNDED_AMOUNT,
+    nci_equity=_OPT_BOUNDED_AMOUNT,
+    liab_current=_OPT_BOUNDED_AMOUNT,
+    debt=st.floats(min_value=0.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+    headroom=st.floats(min_value=1.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+)
+def test_map_statements_liabilities_residual_uses_nci_else_stockholders_equity(
+    ni: float,
+    se: float,
+    nci_equity: float | None,
+    liab_current: float | None,
+    debt: float,
+    headroom: float,
+) -> None:
+    used_equity = nci_equity if nci_equity is not None else se
+    lae = used_equity + debt + headroom
+    tags: dict[str, list[dict[str, Any]]] = {
+        "NetIncomeLoss": [_fy_usd(2024, ni)],
+        "LiabilitiesAndStockholdersEquity": [_fy_usd(2024, lae)],
+        "StockholdersEquity": [_fy_usd(2024, se)],
+        "LongTermDebt": [_fy_usd(2024, debt)],
+    }
+    if nci_equity is not None:
+        tags["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"] = [
+            _fy_usd(2024, nci_equity)
+        ]
+    if liab_current is not None:
+        tags["LiabilitiesCurrent"] = [_fy_usd(2024, liab_current)]
+
+    _, statements = map_companyfacts_to_statements(_companyfacts(**tags))
+    actual = statements[2024]["total_liabilities"]
+    expected = lae - used_equity
+    assert actual is not None
+    scale = max(1.0, abs(lae), abs(used_equity))
+    assert math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-9 * scale)
+    assert statements[2024]["equity"] == se
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    liab_current=_OPT_BOUNDED_AMOUNT,
+    missing_side=st.sampled_from(["missing_equity", "missing_lae", "missing_both"]),
+    se=_BOUNDED_AMOUNT,
+    lae=_BOUNDED_AMOUNT,
+)
+def test_map_statements_liabilities_neither_path_yields_none(
+    ni: float,
+    liab_current: float | None,
+    missing_side: str,
+    se: float,
+    lae: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "NetIncomeLoss": [_fy_usd(2024, ni)],
+    }
+    if liab_current is not None:
+        tags["LiabilitiesCurrent"] = [_fy_usd(2024, liab_current)]
+    if missing_side == "missing_lae":
+        tags["StockholdersEquity"] = [_fy_usd(2024, se)]
+    elif missing_side == "missing_equity":
+        tags["LiabilitiesAndStockholdersEquity"] = [_fy_usd(2024, lae)]
+
+    _, statements = map_companyfacts_to_statements(_companyfacts(**tags))
+    assert statements[2024]["total_liabilities"] is None
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    ni=_BOUNDED_AMOUNT,
+    debt=st.floats(min_value=1.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+    deficit=st.floats(min_value=1.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+    path=st.sampled_from(["reported", "residual"]),
+    equity=_BOUNDED_AMOUNT,
+)
+def test_map_statements_liabilities_below_debt_yields_none(
+    ni: float,
+    debt: float,
+    deficit: float,
+    path: str,
+    equity: float,
+) -> None:
+    tags: dict[str, list[dict[str, Any]]] = {
+        "NetIncomeLoss": [_fy_usd(2024, ni)],
+        "LongTermDebt": [_fy_usd(2024, debt)],
+    }
+    if path == "reported":
+        tags["Liabilities"] = [_fy_usd(2024, debt - deficit)]
+    else:
+        tags["StockholdersEquity"] = [_fy_usd(2024, equity)]
+        tags["LiabilitiesAndStockholdersEquity"] = [
+            _fy_usd(2024, equity + debt - deficit)
+        ]
+
+    _, statements = map_companyfacts_to_statements(_companyfacts(**tags))
+    assert statements[2024]["total_liabilities"] is None
 
 
 def _capex_gaap(
