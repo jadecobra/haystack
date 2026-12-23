@@ -1,18 +1,19 @@
-"""Property-based tests for owner earnings, metrics, payback, and EDGAR normalization."""
+"""Property-based tests for owner earnings, metrics, payback, screen, and EDGAR normalization."""
 
 from __future__ import annotations
 
 import copy
 import math
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app import sources
+from app import screen, sources
 from app.edgar import (
     MATERIAL_INTEREST_PCT_OF_REVENUE,
     _compose_capex,
@@ -1514,3 +1515,562 @@ def test_analyze_ticker_validation_rejects_invalid_strings(raw: str) -> None:
     else:
         with pytest.raises(ValueError, match="invalid ticker"):
             sources.analyze(raw, prefer_fixture=True)
+
+
+_SCREEN_AMOUNT = st.one_of(
+    st.just(0.0),
+    st.floats(min_value=1e-2, max_value=1e6, allow_nan=False, allow_infinity=False),
+    st.floats(min_value=-1e6, max_value=-1e-2, allow_nan=False, allow_infinity=False),
+)
+_SCREEN_POS_AMOUNT = st.floats(
+    min_value=1.0,
+    max_value=1e6,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_SCREEN_OPT_AMOUNT = st.one_of(st.none(), _SCREEN_AMOUNT)
+_SCREEN_SHARES = st.floats(
+    min_value=1.0,
+    max_value=1e6,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_SCREEN_OPT_SHARES = st.one_of(st.none(), st.just(0.0), _SCREEN_SHARES)
+_DEBT_STATES = st.sampled_from(["positive", "zero", "unknown", "n/a"])
+_UTC_DATETIMES = st.datetimes(
+    min_value=datetime(2020, 1, 1),
+    max_value=datetime(2030, 12, 31),
+    timezones=st.just(UTC),
+)
+
+
+@st.composite
+def _screen_stmt(
+    draw: st.DrawFn,
+    *,
+    debt_state: str | None = None,
+) -> StatementRow:
+    row: StatementRow = {
+        "owner_earnings": draw(_SCREEN_OPT_AMOUNT),
+        "shares": draw(_SCREEN_OPT_SHARES),
+        "net_income": draw(_SCREEN_OPT_AMOUNT),
+        "revenue": draw(_SCREEN_OPT_AMOUNT),
+        "debt": draw(_SCREEN_OPT_AMOUNT),
+        "equity": draw(_SCREEN_OPT_AMOUNT),
+    }
+    if debt_state is not None:
+        row["debt_state"] = debt_state
+    return row
+
+
+def _screen_row(
+    years: list[int],
+    statements: dict[int, StatementRow],
+    *,
+    price: float,
+) -> dict[str, Any]:
+    row, reason = screen._row_or_reason(
+        "TEST",
+        years=years,
+        statements=statements,
+        company_name="Test Co",
+        quote={"price": price, "as_of": "2026-01-01"},
+        financial=False,
+    )
+    assert reason is None
+    assert row is not None
+    return row
+
+
+def _served_stale(built_at: datetime, now: datetime) -> bool:
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now if tz is None else now.astimezone(tz)
+
+    payload: dict[str, Any] = {
+        "universe": "sp500",
+        "count": 0,
+        "skipped": 0,
+        "built_at": built_at.isoformat(),
+        "price_as_of": "2026-11-20",
+        "stale": False,
+        "error": None,
+        "rows": [],
+    }
+    with patch("app.screen.datetime", FrozenDatetime):
+        return bool(screen._serve(payload)["stale"])
+
+
+def _seq_sum(values: list[float]) -> float:
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
+def _non_positive_lead(others: list[float], deficit: float) -> float:
+    lead = -(sum(others) + deficit)
+    for _ in range(8):
+        total = _seq_sum([lead, *others])
+        if total <= 0.0:
+            return lead
+        lead -= total + max(1.0, abs(total)) * 1e-9
+    return lead
+
+
+def _expected_stale_cutoff(now: datetime) -> datetime:
+    ref = now.astimezone(UTC)
+    for days_back in range(7):
+        day = ref.date() - timedelta(days=days_back)
+        if day.weekday() < 5:
+            run = datetime(day.year, day.month, day.day, 22, 0, 0, tzinfo=UTC)
+            if run + timedelta(hours=12) < ref:
+                return run
+    raise AssertionError("no weekday run within 7 days")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    statements=st.dictionaries(
+        st.integers(min_value=2010, max_value=2030),
+        _screen_stmt(debt_state="positive"),
+        min_size=1,
+        max_size=10,
+    ),
+    extra_dups=st.lists(st.integers(min_value=0, max_value=9), max_size=5),
+    price=_POSITIVE_PRICE,
+    latest_debt_state=_DEBT_STATES,
+)
+def test_row_or_reason_uses_at_most_newest_five_years(
+    statements: dict[int, StatementRow],
+    extra_dups: list[int],
+    price: float,
+    latest_debt_state: str,
+) -> None:
+    all_years = sorted(statements)
+    newest_five = sorted(all_years, reverse=True)[:5]
+    statements[newest_five[0]]["debt_state"] = latest_debt_state
+    years_arg = list(all_years) + [all_years[i % len(all_years)] for i in extra_dups]
+
+    row_all = _screen_row(years_arg, statements, price=price)
+    row_five = _screen_row(
+        newest_five,
+        {y: statements[y] for y in newest_five},
+        price=price,
+    )
+
+    assert row_all == row_five
+    assert row_all["years"] == len(newest_five)
+    assert 1 <= row_all["years"] <= 5
+    assert row_all["fy"] == newest_five[0]
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    window_stmts=st.lists(_screen_stmt(), min_size=1, max_size=5),
+    price=_POSITIVE_PRICE,
+    latest_debt_state=_DEBT_STATES,
+)
+def test_row_or_reason_ratio_of_sums_and_per_metric_skips(
+    window_stmts: list[StatementRow],
+    price: float,
+    latest_debt_state: str,
+) -> None:
+    years = [2025 - i for i in range(len(window_stmts))]
+    statements = dict(zip(years, window_stmts, strict=True))
+    statements[years[0]]["debt_state"] = latest_debt_state
+
+    row = _screen_row(years, statements, price=price)
+    assert row["years"] == len(years)
+    assert row["debt_state"] == latest_debt_state
+
+    oe_ps_values: list[float] = []
+    ni_values: list[float] = []
+    rev_values: list[float] = []
+    debt_values: list[float] = []
+    equity_values: list[float] = []
+    for y in years:
+        stmt = statements[y]
+        oe = stmt.get("owner_earnings")
+        shares = stmt.get("shares")
+        if oe is not None and shares is not None and shares != 0:
+            oe_ps_values.append(oe / shares)
+        if (ni := stmt.get("net_income")) is not None:
+            ni_values.append(ni)
+        if (rev := stmt.get("revenue")) is not None:
+            rev_values.append(rev)
+        if (debt := stmt.get("debt")) is not None:
+            debt_values.append(debt)
+        if (eq := stmt.get("equity")) is not None:
+            equity_values.append(eq)
+
+    raw_oe_ps = sum(oe_ps_values) / len(oe_ps_values) if oe_ps_values else None
+    if raw_oe_ps is None or raw_oe_ps / price > 1.0 or raw_oe_ps / price < -1.0:
+        assert row["oe_per_share"] is None
+        assert row["oe_yield"] is None
+        assert row["payback_years"] is None
+        assert row["oe_note"] is not None
+    else:
+        _assert_close_or_both_none(row["oe_per_share"], raw_oe_ps)
+        _assert_close_or_both_none(row["oe_yield"], raw_oe_ps / price)
+        assert row["oe_note"] is None
+        if raw_oe_ps > 0:
+            _assert_close_or_both_none(row["payback_years"], price / raw_oe_ps)
+        else:
+            assert row["payback_years"] is None
+
+    rev_sum = _seq_sum(rev_values) if rev_values else None
+    expected_margin = (
+        _seq_sum(ni_values) / rev_sum
+        if ni_values and rev_sum is not None and rev_sum > 0
+        else None
+    )
+    _assert_close_or_both_none(row["ni_margin"], expected_margin)
+
+    if latest_debt_state in ("unknown", "n/a"):
+        assert row["debt_to_equity"] is None
+        assert row["no_debt"] is None
+    elif latest_debt_state == "zero":
+        assert row["debt_to_equity"] == 0.0
+        assert row["no_debt"] is True
+    else:
+        assert row["no_debt"] is False
+        eq_sum = _seq_sum(equity_values) if equity_values else None
+        expected_de = (
+            _seq_sum(debt_values) / eq_sum
+            if debt_values and eq_sum is not None and eq_sum > 0
+            else None
+        )
+        _assert_close_or_both_none(row["debt_to_equity"], expected_de)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    other_revs=st.lists(_SCREEN_AMOUNT, min_size=0, max_size=4),
+    other_equities=st.lists(_SCREEN_AMOUNT, min_size=0, max_size=4),
+    rev_deficit=st.floats(min_value=0.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+    eq_deficit=st.floats(min_value=0.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+    ni_val=_SCREEN_POS_AMOUNT,
+    debt_val=_SCREEN_POS_AMOUNT,
+    price=_POSITIVE_PRICE,
+)
+def test_row_or_reason_non_positive_denominators_and_unknown_debt(
+    other_revs: list[float],
+    other_equities: list[float],
+    rev_deficit: float,
+    eq_deficit: float,
+    ni_val: float,
+    debt_val: float,
+    price: float,
+) -> None:
+    n_years = max(len(other_revs), len(other_equities)) + 1
+    years = [2025 - i for i in range(n_years)]
+
+    latest_rev = _non_positive_lead(other_revs, rev_deficit)
+    latest_eq = _non_positive_lead(other_equities, eq_deficit)
+
+    statements: dict[int, StatementRow] = {}
+    for idx, year in enumerate(years):
+        statements[year] = {
+            "owner_earnings": 10.0,
+            "shares": 10.0,
+            "net_income": ni_val,
+            "revenue": latest_rev if idx == 0 else (other_revs[idx - 1] if idx - 1 < len(other_revs) else None),
+            "debt": debt_val,
+            "equity": latest_eq if idx == 0 else (other_equities[idx - 1] if idx - 1 < len(other_equities) else None),
+            "debt_state": "positive",
+        }
+
+    row = _screen_row(years, statements, price=price)
+    assert row["ni_margin"] is None
+    assert row["debt_to_equity"] is None
+    assert row["no_debt"] is False
+
+    unknown_statements = copy.deepcopy(statements)
+    for idx, year in enumerate(years):
+        unknown_statements[year]["equity"] = abs(latest_eq) + 10.0 if idx == 0 else 10.0
+        unknown_statements[year]["debt_state"] = "unknown"
+        if idx == 0:
+            unknown_statements[year]["debt"] = None
+    unknown_row = _screen_row(years, unknown_statements, price=price)
+    assert unknown_row["debt_state"] == "unknown"
+    assert unknown_row["debt_to_equity"] is None
+    assert unknown_row["no_debt"] is None
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    mode=st.sampled_from(["free", "tie", "missing_latest"]),
+    n_years_free=st.integers(min_value=1, max_value=5),
+    tie_years=st.sampled_from([1, 2, 4]),
+    oes=st.lists(_SCREEN_POS_AMOUNT, min_size=5, max_size=5),
+    shares_list=st.lists(_SCREEN_SHARES, min_size=5, max_size=5),
+    nis=st.lists(_SCREEN_AMOUNT, min_size=5, max_size=5),
+    revs=st.lists(_SCREEN_POS_AMOUNT, min_size=5, max_size=5),
+    price_pad=st.floats(min_value=0.0, max_value=1e4, allow_nan=False, allow_infinity=False),
+)
+def test_row_or_reason_conservative_selection_and_ties(
+    mode: str,
+    n_years_free: int,
+    tie_years: int,
+    oes: list[float],
+    shares_list: list[float],
+    nis: list[float],
+    revs: list[float],
+    price_pad: float,
+) -> None:
+    if mode == "tie":
+        n_years = tie_years
+    elif mode == "missing_latest":
+        n_years = max(2, n_years_free)
+    else:
+        n_years = n_years_free
+
+    years = [2025 - i for i in range(n_years)]
+    statements: dict[int, StatementRow] = {}
+    for idx, year in enumerate(years):
+        src = 0 if mode == "tie" else idx
+        if mode == "missing_latest" and idx == 0:
+            statements[year] = {
+                "owner_earnings": oes[0],
+                "shares": None,
+                "net_income": None,
+                "revenue": revs[0],
+                "debt": 1.0,
+                "equity": 10.0,
+                "debt_state": "positive",
+            }
+        else:
+            statements[year] = {
+                "owner_earnings": oes[src],
+                "shares": shares_list[src],
+                "net_income": nis[src],
+                "revenue": revs[src],
+                "debt": 1.0,
+                "equity": 10.0,
+                "debt_state": "positive",
+            }
+
+    oe_ps_present = [
+        oe / sh
+        for y in years
+        if (oe := statements[y].get("owner_earnings")) is not None
+        and (sh := statements[y].get("shares")) is not None
+    ]
+    max_oe_ps = max(oe_ps_present)
+    price = max(1.0, max_oe_ps * 2.0) + price_pad
+    row = _screen_row(years, statements, price=price)
+
+    avg_label = f"{n_years}y avg"
+    mean_oe = sum(oe_ps_present) / len(oe_ps_present)
+    avg_yield = mean_oe / price
+    latest_stmt = statements[years[0]]
+    latest_oe_raw = latest_stmt.get("owner_earnings")
+    latest_shares = latest_stmt.get("shares")
+    latest_oe = (
+        latest_oe_raw / latest_shares
+        if latest_oe_raw is not None and latest_shares is not None
+        else None
+    )
+    latest_yield = latest_oe / price if latest_oe is not None else None
+
+    if latest_yield is None:
+        assert row["oe_yield_latest"] is None
+        assert row["oe_yield_cons"] == row["oe_yield"]
+        assert row["oe_yield_basis"] == avg_label
+    elif latest_yield == avg_yield:
+        assert (row["oe_yield_cons"], row["oe_yield_basis"]) == (row["oe_yield"], avg_label)
+    else:
+        expected_yield_cons = min(latest_yield, avg_yield)
+        expected_yield_basis = "latest" if expected_yield_cons == latest_yield else avg_label
+        _assert_close_or_both_none(row["oe_yield_cons"], expected_yield_cons)
+        assert row["oe_yield_basis"] == expected_yield_basis
+
+    ni_present = [ni for y in years if (ni := statements[y].get("net_income")) is not None]
+    rev_present = [rev for y in years if (rev := statements[y].get("revenue")) is not None]
+    avg_margin = sum(ni_present) / sum(rev_present)
+    latest_ni = latest_stmt.get("net_income")
+    latest_rev = latest_stmt.get("revenue")
+    latest_margin = (
+        latest_ni / latest_rev
+        if latest_ni is not None and latest_rev is not None
+        else None
+    )
+    if latest_margin is None:
+        assert row["ni_margin_latest"] is None
+        assert row["ni_margin_cons"] == row["ni_margin"]
+        assert row["ni_margin_basis"] == avg_label
+    elif latest_margin == avg_margin:
+        assert (row["ni_margin_cons"], row["ni_margin_basis"]) == (row["ni_margin"], avg_label)
+    else:
+        expected_margin_cons = min(latest_margin, avg_margin)
+        expected_margin_basis = "latest" if expected_margin_cons == latest_margin else avg_label
+        _assert_close_or_both_none(row["ni_margin_cons"], expected_margin_cons)
+        assert row["ni_margin_basis"] == expected_margin_basis
+
+    avg_payback = price / mean_oe
+    if latest_oe is None:
+        assert row["payback_cons"] == row["payback_years"]
+        assert row["payback_basis"] == avg_label
+    else:
+        latest_payback = price / latest_oe
+        if latest_payback == avg_payback:
+            assert (row["payback_cons"], row["payback_basis"]) == (row["payback_years"], avg_label)
+        else:
+            expected_pb_cons = max(latest_payback, avg_payback)
+            expected_pb_basis = "latest" if expected_pb_cons == latest_payback else avg_label
+            _assert_close_or_both_none(row["payback_cons"], expected_pb_cons)
+            assert row["payback_basis"] == expected_pb_basis
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    price=_POSITIVE_PRICE,
+    shares=_SCREEN_SHARES,
+    ratio=st.floats(min_value=1.05, max_value=1.95, allow_nan=False, allow_infinity=False),
+    sign=st.sampled_from([1.0, -1.0]),
+    extra_years=st.integers(min_value=0, max_value=4),
+    both_exceed=st.booleans(),
+)
+def test_row_or_reason_scale_guard_nulls_yields(
+    price: float,
+    shares: float,
+    ratio: float,
+    sign: float,
+    extra_years: int,
+    both_exceed: bool,
+) -> None:
+    years = [2025 - i for i in range(1 + extra_years)]
+    latest_oe_ps = sign * ratio * price
+    statements: dict[int, StatementRow] = {}
+    for idx, year in enumerate(years):
+        oe = latest_oe_ps * shares if (idx == 0 or both_exceed) else 0.0
+        statements[year] = {
+            "owner_earnings": oe,
+            "shares": shares,
+            "net_income": 1.0,
+            "revenue": 10.0,
+            "debt": 1.0,
+            "equity": 10.0,
+            "debt_state": "positive",
+        }
+
+    row = _screen_row(years, statements, price=price)
+    assert row["oe_yield_latest"] is None
+
+    if both_exceed or extra_years == 0:
+        assert row["oe_yield"] is None
+        assert row["oe_per_share"] is None
+        assert row["oe_note"] == screen.OE_NOTE_SCALE
+        assert row["oe_yield_cons"] is None
+        assert row["oe_yield_basis"] is None
+        assert row["payback_years"] is None
+    else:
+        assert row["oe_yield"] is not None
+        assert row["oe_yield_cons"] == row["oe_yield"]
+        assert row["oe_yield_basis"] == f"{len(years)}y avg"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    latest_mag=st.floats(min_value=0.0, max_value=1e4, allow_nan=False, allow_infinity=False),
+    older_mag=_SCREEN_POS_AMOUNT,
+    shares=_SCREEN_SHARES,
+    price_pad=st.floats(min_value=0.0, max_value=1e4, allow_nan=False, allow_infinity=False),
+    non_positive_latest=st.booleans(),
+)
+def test_row_or_reason_non_positive_oe_nulls_payback_cons(
+    latest_mag: float,
+    older_mag: float,
+    shares: float,
+    price_pad: float,
+    non_positive_latest: bool,
+) -> None:
+    years = [2025, 2024]
+    if non_positive_latest:
+        latest_oe_ps = -latest_mag
+        older_oe_ps = latest_mag + older_mag + 1.0
+    else:
+        latest_oe_ps = latest_mag + 1.0
+        older_oe_ps = -(latest_oe_ps + older_mag)
+
+    price = max(1.0, abs(latest_oe_ps), abs(older_oe_ps)) * 2.0 + price_pad
+    statements: dict[int, StatementRow] = {
+        2025: {
+            "owner_earnings": latest_oe_ps * shares,
+            "shares": shares,
+            "net_income": 5.0,
+            "revenue": 50.0,
+            "debt": 1.0,
+            "equity": 10.0,
+            "debt_state": "positive",
+        },
+        2024: {
+            "owner_earnings": older_oe_ps * shares,
+            "shares": shares,
+            "net_income": 5.0,
+            "revenue": 50.0,
+            "debt": 1.0,
+            "equity": 10.0,
+            "debt_state": "positive",
+        },
+    }
+    row = _screen_row(years, statements, price=price)
+    assert row["oe_note"] is None
+    assert row["payback_cons"] is None
+    assert row["payback_basis"] is None
+
+    if non_positive_latest:
+        assert row["payback_years"] is not None
+        assert row["oe_yield_latest"] is not None
+        assert row["oe_yield_latest"] <= 0.0
+        assert row["oe_yield_cons"] == row["oe_yield_latest"]
+        assert row["oe_yield_basis"] == "latest"
+    else:
+        assert row["payback_years"] is None
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    friday_date=st.dates(min_value=date(2020, 1, 3), max_value=date(2030, 12, 27)).filter(
+        lambda d: d.weekday() == 4
+    ),
+    build_offset_sec=st.integers(min_value=0, max_value=2 * 3600 - 1),
+    weekend_offset_sec=st.integers(min_value=2 * 3600, max_value=50 * 3600 - 1),
+    monday_grace_offset_sec=st.integers(min_value=50 * 3600, max_value=84 * 3600),
+    post_grace_offset_sec=st.integers(min_value=84 * 3600 + 1, max_value=168 * 3600 - 1),
+)
+def test_serve_weekend_and_monday_grace_stay_fresh(
+    friday_date: date,
+    build_offset_sec: int,
+    weekend_offset_sec: int,
+    monday_grace_offset_sec: int,
+    post_grace_offset_sec: int,
+) -> None:
+    friday_run = datetime(
+        friday_date.year,
+        friday_date.month,
+        friday_date.day,
+        22,
+        0,
+        0,
+        tzinfo=UTC,
+    )
+    built_at = friday_run + timedelta(seconds=build_offset_sec)
+    assert not _served_stale(built_at, friday_run + timedelta(seconds=weekend_offset_sec))
+    assert not _served_stale(built_at, friday_run + timedelta(seconds=monday_grace_offset_sec))
+    assert _served_stale(built_at, friday_run + timedelta(seconds=post_grace_offset_sec))
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    built_at=_UTC_DATETIMES,
+    now=_UTC_DATETIMES,
+)
+def test_serve_stale_schedule_utc_cutoff(
+    built_at: datetime,
+    now: datetime,
+) -> None:
+    expected_stale = built_at < _expected_stale_cutoff(now)
+    assert _served_stale(built_at, now) is expected_stale
