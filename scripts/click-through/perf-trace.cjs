@@ -106,12 +106,80 @@ function evaluateFrameBudget(summary, observerEntries = [], thresholdMs = 200) {
   };
 }
 
+function roundMs(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function resourcePath(name) {
+  if (typeof name !== 'string' || name.length === 0) return '';
+  try {
+    const parsed = new URL(name);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return name;
+  }
+}
+
+function summarizeWebVitals({
+  navigation = null,
+  resources = [],
+  lcpEntries = [],
+  observerEntries = [],
+} = {}) {
+  const nav = navigation && typeof navigation === 'object' ? navigation : null;
+  const ttfb_ms =
+    nav && typeof nav.responseStart === 'number' && nav.responseStart >= 0
+      ? roundMs(nav.responseStart)
+      : null;
+  const domContentLoaded_ms =
+    nav && typeof nav.domContentLoadedEventEnd === 'number' && nav.domContentLoadedEventEnd > 0
+      ? roundMs(nav.domContentLoadedEventEnd)
+      : null;
+  const load_ms =
+    nav && typeof nav.loadEventEnd === 'number' && nav.loadEventEnd > 0
+      ? roundMs(nav.loadEventEnd)
+      : null;
+
+  const validLcp = (Array.isArray(lcpEntries) ? lcpEntries : []).filter(
+    (entry) => entry && typeof entry.startTime === 'number' && entry.startTime >= 0,
+  );
+  const lcp_ms = validLcp.length > 0 ? roundMs(validLcp[validLcp.length - 1].startTime) : null;
+
+  const longTasks = (Array.isArray(observerEntries) ? observerEntries : []).filter(
+    (entry) => entry && entry.entryType === 'longtask' && Number(entry.duration) > 50,
+  );
+  const long_task_max_ms =
+    longTasks.length > 0
+      ? roundMs(longTasks.reduce((max, entry) => Math.max(max, Number(entry.duration) || 0), 0))
+      : 0;
+
+  const top_resources = (Array.isArray(resources) ? resources : [])
+    .filter((entry) => entry && typeof entry.duration === 'number')
+    .sort((a, b) => b.duration - a.duration)
+    .slice(0, 10)
+    .map((entry) => ({
+      path: resourcePath(entry.name),
+      duration: roundMs(entry.duration),
+      transferSize: typeof entry.transferSize === 'number' ? entry.transferSize : null,
+    }));
+
+  return {
+    ttfb_ms,
+    domContentLoaded_ms,
+    load_ms,
+    lcp_ms,
+    long_task_count: longTasks.length,
+    long_task_max_ms,
+    top_resources,
+  };
+}
+
 function medianMs(values) {
   const sorted = values.map(Number).sort((a, b) => a - b);
   if (sorted.length === 0 || sorted.some(Number.isNaN)) return NaN;
   const mid = sorted.length >> 1;
   const value = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  return Math.round(value * 10) / 10;
+  return roundMs(value);
 }
 
 module.exports = {
@@ -119,4 +187,5 @@ module.exports = {
   evaluateFrameBudget,
   findMainThreadIds,
   summarizeTrace,
+  summarizeWebVitals,
 };
