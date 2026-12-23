@@ -246,7 +246,7 @@ function edgarTimeout(message) {
 const CLICK_WIDTHS = [390, 1440];
 const CLICK_METRICS_TIMEOUT_MS = 180000;
 const VALID_CLICK_MODES = new Set(['preview', 'prod']);
-const PREVIEW_EXCLUDED_SCENARIOS = new Set(['docs', 'screen']);
+const PREVIEW_EXCLUDED_SCENARIOS = new Set(['docs', 'screen', 'sectors']);
 
 function resolveClickMode(mode) {
   const resolved = mode || process.env.CLICK_MODE || 'prod';
