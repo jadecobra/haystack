@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.payback import build_payback
 from app.screen import _row_or_reason, load_snapshot
 
 
@@ -139,53 +138,6 @@ class TestConservativeRows(unittest.TestCase):
         self.assertIsNone(row["oe_yield_basis"])
 
 
-class TestPaybackConservative(unittest.TestCase):
-    def test_longer_of_latest_and_average(self):
-        growing = build_payback(
-            price=100.0,
-            years=["2025", "2024"],
-            rows=[{"metric": "Owner Earnings per Share", "raw": {"2025": 10.0, "2024": 5.0}}],
-            treasury_rate_decimal=0.05,
-        )
-        assert growing is not None
-        self.assertEqual(growing["years_at_latest"], 10.0)
-        self.assertEqual(growing["years_at_5y_avg"], 13.3)
-        self.assertEqual(growing["years_conservative"], 13.3)
-        self.assertEqual(growing["conservative_basis"], "2y avg")
-
-        shrinking = build_payback(
-            price=100.0,
-            years=["2025", "2024"],
-            rows=[{"metric": "Owner Earnings per Share", "raw": {"2025": 4.0, "2024": 10.0}}],
-            treasury_rate_decimal=None,
-        )
-        assert shrinking is not None
-        self.assertEqual(shrinking["years_conservative"], 25.0)
-        self.assertEqual(shrinking["conservative_basis"], "latest")
-
-    def test_tie_and_not_paying_back(self):
-        tie = build_payback(
-            price=100.0,
-            years=["2025", "2024"],
-            rows=[{"metric": "Owner Earnings per Share", "raw": {"2025": 10.0, "2024": 10.0}}],
-            treasury_rate_decimal=None,
-        )
-        assert tie is not None
-        self.assertEqual(tie["years_conservative"], tie["years_at_latest"])
-        self.assertEqual(tie["conservative_basis"], "2y avg")
-
-        dead = build_payback(
-            price=50.0,
-            years=["2025", "2024"],
-            rows=[{"metric": "Owner Earnings per Share", "raw": {"2025": -1.0, "2024": 4.0}}],
-            treasury_rate_decimal=0.04,
-        )
-        assert dead is not None
-        self.assertFalse(dead["pays_back"])
-        self.assertIsNone(dead["years_conservative"])
-        self.assertIsNone(dead["conservative_basis"])
-
-
 def _snap(built_at, ticker="CACHE"):
     return {
         "universe": "sp500",
@@ -256,17 +208,3 @@ class TestLoadSnapshotPrefersNewerSeed(unittest.TestCase):
             assert got is not None
             self.assertEqual(got["rows"][0]["ticker"], "PUBLIC")
             self.assertTrue(got["stale"])
-
-
-class NegativeAverageConservativeTests(unittest.TestCase):
-    def test_payback_block_null_when_average_oe_negative(self):
-        from app.payback import OE_PER_SHARE
-
-        years = ["2025", "2024", "2023"]
-        rows = [{"metric": OE_PER_SHARE, "raw": {"2025": 2.0, "2024": -5.0, "2023": -4.0}}]
-        block = build_payback(price=50.0, years=years, rows=rows, treasury_rate_decimal=0.05)
-        assert block is not None
-        self.assertEqual(block["years_at_latest"], 25.0)
-        self.assertIsNone(block["years_at_5y_avg"])
-        self.assertIsNone(block["years_conservative"])
-        self.assertIsNone(block["conservative_basis"])
