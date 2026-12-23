@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import math
 from datetime import date, timedelta
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from hypothesis import given, settings
@@ -343,6 +343,7 @@ def test_payback_years_nulls_and_monotonicity(
     res_lo_p = payback_years(lo_p, hi_oe)
     res_hi_p = payback_years(hi_p, hi_oe)
     assert res_lo_p is not None and res_hi_p is not None
+    assert res_lo_p == round(lo_p / hi_oe, 1)
     assert res_lo_p <= res_hi_p
 
     res_lo_oe = payback_years(hi_p, lo_oe)
@@ -368,6 +369,7 @@ def test_treasury_payback_years_nulls_and_monotonicity(
     y_lo = treasury_payback_years(lo_r)
     y_hi = treasury_payback_years(hi_r)
     assert y_lo is not None and y_hi is not None
+    assert y_lo == round(1.0 / lo_r, 1)
     assert y_lo >= y_hi
 
 
@@ -428,12 +430,124 @@ def test_conservative_pair_selection_and_ties(
         assert (value, basis) == (expected_val, expected_basis)
 
 
+_PAYBACK_TREASURY_RATE = st.one_of(
+    st.none(),
+    st.just(0.0),
+    st.just(-0.0),
+    st.floats(min_value=-1.0, max_value=0.0, allow_nan=False, allow_infinity=False),
+    _POSITIVE_RATE,
+)
+
+
+def _oe_payback_input(series: list[float | None]) -> tuple[list[str], list[dict[str, Any]]]:
+    years = [str(2025 - idx) for idx in range(len(series))]
+    raw = dict(zip(years, series, strict=True))
+    return years, [{"metric": "Owner Earnings per Share", "values": {}, "raw": raw}]
+
+
+@st.composite
+def _positive_latest_oe_series(draw: st.DrawFn, *, positive_avg: bool) -> list[float | None]:
+    latest = draw(_POSITIVE_PRICE)
+    if positive_avg:
+        older_item = st.one_of(
+            st.none(),
+            st.just(latest),
+            st.just(0.0),
+            st.just(-0.0),
+            _POSITIVE_PRICE,
+            st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
+        )
+        older_window = draw(
+            st.lists(older_item, min_size=0, max_size=4).filter(
+                lambda xs: sum([latest, *(v for v in xs if v is not None)]) > 0
+            )
+        )
+        tail = (
+            draw(st.lists(st.one_of(st.none(), _FINITE_AMOUNT), min_size=0, max_size=3))
+            if len(older_window) == 4
+            else []
+        )
+        return [latest, *older_window, *tail]
+
+    other_window = draw(
+        st.lists(
+            st.one_of(
+                st.none(),
+                st.just(0.0),
+                st.just(-0.0),
+                st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
+            ),
+            min_size=0,
+            max_size=3,
+        )
+    )
+    deficit = draw(
+        st.one_of(
+            st.just(0.0),
+            st.just(-0.0),
+            st.floats(min_value=0.0, max_value=1e6, allow_nan=False, allow_infinity=False),
+        )
+    )
+    needed = -(latest + sum(v for v in other_window if v is not None) + deficit)
+    older_window = list(draw(st.permutations([*other_window, needed])))
+    needed_idx = older_window.index(needed)
+    total = sum(v for v in [latest, *older_window] if v is not None)
+    if total > 0:
+        adjusted = needed - total
+        while (
+            sum(
+                v
+                for v in [
+                    latest,
+                    *older_window[:needed_idx],
+                    adjusted,
+                    *older_window[needed_idx + 1 :],
+                ]
+                if v is not None
+            )
+            > 0
+        ):
+            adjusted = math.nextafter(adjusted, -math.inf)
+        older_window[needed_idx] = adjusted
+    tail = (
+        draw(st.lists(st.one_of(st.none(), _FINITE_AMOUNT), min_size=0, max_size=3))
+        if len(older_window) == 4
+        else []
+    )
+    return [latest, *older_window, *tail]
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    series=st.lists(st.one_of(st.none(), _FINITE_AMOUNT), min_size=0, max_size=8),
+    treasury_rate=_PAYBACK_TREASURY_RATE,
+    include_oe_row=st.booleans(),
+)
+def test_build_payback_missing_price_returns_none(
+    series: list[float | None],
+    treasury_rate: float | None,
+    include_oe_row: bool,
+) -> None:
+    years, rows = _oe_payback_input(series)
+    if not include_oe_row:
+        rows = []
+    assert (
+        build_payback(
+            price=None,
+            years=years,
+            rows=rows,
+            treasury_rate_decimal=treasury_rate,
+        )
+        is None
+    )
+
+
 @settings(deadline=None, max_examples=100)
 @given(
     price=_POSITIVE_PRICE,
     latest_oe=st.floats(min_value=-1e6, max_value=0.0, allow_nan=False, allow_infinity=False),
     older_oe=st.lists(st.one_of(st.none(), _FINITE_AMOUNT), min_size=0, max_size=5),
-    treasury_rate=st.one_of(st.none(), _POSITIVE_RATE),
+    treasury_rate=_PAYBACK_TREASURY_RATE,
 )
 def test_build_payback_non_positive_latest_does_not_pay_back(
     price: float,
@@ -441,10 +555,7 @@ def test_build_payback_non_positive_latest_does_not_pay_back(
     older_oe: list[float | None],
     treasury_rate: float | None,
 ) -> None:
-    series = [latest_oe, *older_oe]
-    years = [str(2025 - idx) for idx in range(len(series))]
-    raw = dict(zip(years, series, strict=True))
-    rows = [{"metric": "Owner Earnings per Share", "values": {}, "raw": raw}]
+    years, rows = _oe_payback_input([latest_oe, *older_oe])
     block = build_payback(
         price=price,
         years=years,
@@ -453,7 +564,93 @@ def test_build_payback_non_positive_latest_does_not_pay_back(
     )
     assert block is not None
     assert block["pays_back"] is False
+    assert block["oe_per_share_latest"] == latest_oe
+    assert block["oe_per_share_5y_avg"] is None
+    assert block["oe_avg_years"] is None
     assert block["years_at_latest"] is None
+    assert block["years_at_5y_avg"] is None
+    assert block["years_conservative"] is None
+    assert block["conservative_basis"] is None
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    price=_POSITIVE_PRICE,
+    series=_positive_latest_oe_series(positive_avg=True),
+    treasury_rate=_PAYBACK_TREASURY_RATE,
+)
+def test_build_payback_positive_latest_and_positive_average(
+    price: float,
+    series: list[float | None],
+    treasury_rate: float | None,
+) -> None:
+    years, rows = _oe_payback_input(series)
+    block = build_payback(
+        price=price,
+        years=years,
+        rows=rows,
+        treasury_rate_decimal=treasury_rate,
+    )
+    assert block is not None
+    latest_oe = series[0]
+    assert latest_oe is not None
+    present = [v for v in series[:5] if v is not None]
+    expected_avg = sum(present) / len(present)
+    expected_latest_years = round(price / latest_oe, 1)
+    expected_treasury = (
+        None if treasury_rate is None or treasury_rate <= 0 else round(1.0 / treasury_rate, 1)
+    )
+
+    assert block["price"] == float(price)
+    assert block["pays_back"] is True
+    assert block["oe_per_share_latest"] == latest_oe
+    assert block["oe_per_share_5y_avg"] is not None
+    assert math.isclose(block["oe_per_share_5y_avg"], expected_avg, rel_tol=1e-12, abs_tol=1e-12)
+    assert block["oe_avg_years"] == len(present)
+    assert block["years_at_latest"] == expected_latest_years
+    assert block["years_at_5y_avg"] == round(price / block["oe_per_share_5y_avg"], 1)
+    assert block["years_conservative"] == max(
+        block["years_at_latest"],
+        block["years_at_5y_avg"],
+    )
+    expected_basis = (
+        f"{len(present)}y avg"
+        if block["years_at_5y_avg"] >= block["years_at_latest"]
+        else "latest"
+    )
+    assert block["conservative_basis"] == expected_basis
+    assert block["treasury_years"] == expected_treasury
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    price=_POSITIVE_PRICE,
+    series=_positive_latest_oe_series(positive_avg=False),
+    treasury_rate=_PAYBACK_TREASURY_RATE,
+)
+def test_build_payback_positive_latest_and_non_positive_average(
+    price: float,
+    series: list[float | None],
+    treasury_rate: float | None,
+) -> None:
+    years, rows = _oe_payback_input(series)
+    block = build_payback(
+        price=price,
+        years=years,
+        rows=rows,
+        treasury_rate_decimal=treasury_rate,
+    )
+    assert block is not None
+    latest_oe = series[0]
+    assert latest_oe is not None
+    present = [v for v in series[:5] if v is not None]
+    assert block["pays_back"] is True
+    assert block["oe_per_share_latest"] == latest_oe
+    assert block["oe_per_share_5y_avg"] is not None
+    assert block["oe_per_share_5y_avg"] <= 0.0
+    assert block["oe_avg_years"] == len(present)
+    assert block["years_at_latest"] == round(price / latest_oe, 1)
+    assert block["years_at_5y_avg"] is None
     assert block["years_conservative"] is None
     assert block["conservative_basis"] is None
 
