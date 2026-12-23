@@ -224,7 +224,9 @@ const screenState = extract((state) => {
 
   const placeholderCells = Array.from(
     doc.querySelectorAll("table td:not(:first-child)"),
-  ).filter((cell) => (cell.textContent ?? "").trim() === "—");
+  ).filter(
+    (cell) => isVisible(win, cell) && (cell.textContent ?? "").trim() === "—",
+  );
   const pulseCells = placeholderCells.filter((cell) => {
     const bar = cell.querySelector(".lm-skeleton-bar");
     return bar !== null && isVisible(win, bar);
