@@ -18,29 +18,9 @@ from app.classification import (
     fetch_sic,
     is_financial_company,
     load_gics,
-    sic_division,
 )
 from app.main import app
 from app.sp1500_map import INDEX_SPECS, load_constituents
-
-
-class TestSicDivision(unittest.TestCase):
-    def test_boundaries(self):
-        self.assertEqual(sic_division(100), "Agriculture, Forestry & Fishing")
-        self.assertEqual(sic_division(1311), "Mining")
-        self.assertEqual(sic_division(1531), "Construction")
-        self.assertEqual(sic_division(3571), "Manufacturing")
-        self.assertEqual(
-            sic_division(4911), "Transportation, Communications & Utilities"
-        )
-        self.assertEqual(sic_division(5012), "Wholesale Trade")
-        self.assertEqual(sic_division(5200), "Retail Trade")
-        self.assertEqual(sic_division(6022), "Finance, Insurance & Real Estate")
-        self.assertEqual(sic_division(7372), "Services")
-        self.assertEqual(sic_division(9995), "Public Administration")
-        self.assertIsNone(sic_division(None))
-        self.assertIsNone(sic_division(-1))
-        self.assertIsNone(sic_division(1800))
 
 
 class TestLoadGics(unittest.TestCase):

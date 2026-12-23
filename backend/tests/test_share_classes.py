@@ -16,38 +16,8 @@ from app.metrics import StatementRow
 from app.sp1500_map import load_constituents
 from tests.narrow import number
 
-ENTRY = {
-    "traded_class": "x:B",
-    "ratios": {"x:A": {"ratio": 1500}, "x:B": {"ratio": 1}, "x:C": {"ratio": None, "reason": "test"}},
-}
 
-
-class TestEquivalentShares(unittest.TestCase):
-    def test_cover_counts_times_ratio(self):
-        shares, how = share_classes.equivalent_shares(ENTRY, {"cover": {"x:A": 511_820, "x:B": 1_389_605_139}})
-        self.assertEqual(shares, 2_157_335_139)
-        self.assertIn("cover", how)
-
-    def test_unknown_ratio_is_blank_with_reason(self):
-        shares, how = share_classes.equivalent_shares(ENTRY, {"cover": {"x:B": 10, "x:Z": 5}})
-        self.assertIsNone(shares)
-        self.assertIn("no conversion ratio for x:Z", how)
-        shares, how = share_classes.equivalent_shares(ENTRY, {"cover": {"x:B": 10, "x:C": 5}})
-        self.assertIsNone(shares)
-        self.assertIn("test", how)
-
-    def test_auto_mode_detects_if_converted_diluted(self):
-        entry = {"traded_class": "x:A", "ratios": {"x:B": {"ratio": 1}}, "diluted_includes_other_classes": "auto"}
-        profit = {"diluted": {"x:A": 200.0}, "basic": {"x:A": 171.0, "x:B": 23.0}}
-        loss = {"diluted": {"x:A": 168.0}, "basic": {"x:A": 168.0, "x:B": 23.0}}
-        self.assertEqual(share_classes.equivalent_shares(entry, profit)[0], 200.0)
-        self.assertEqual(share_classes.equivalent_shares(entry, loss)[0], 191.0)
-
-    def test_eps_basic_ratio(self):
-        entry = {"traded_class": "x:A", "ratios": {"x:C": {"ratio": "eps_basic_ratio"}}}
-        filing = {"cover": {"x:A": 100.0, "x:C": 10.0}, "eps_basic": {"x:A": 10.0, "x:C": 40.0}}
-        self.assertEqual(share_classes.equivalent_shares(entry, filing)[0], 140.0)
-
+class TestParseInstance(unittest.TestCase):
     def test_parse_instance_per_class(self):
         xml = b"""<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
           xmlns:dei="http://xbrl.sec.gov/dei/2024" xmlns:us-gaap="http://fasb.org/us-gaap/2024">

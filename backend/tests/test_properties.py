@@ -10,10 +10,11 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
-from app import screen, sources
+from app import screen, share_classes, sources
+from app.classification import sic_division
 from app.edgar import (
     MATERIAL_INTEREST_PCT_OF_REVENUE,
     _compose_capex,
@@ -2574,3 +2575,291 @@ def test_serve_stale_schedule_utc_cutoff(
 ) -> None:
     expected_stale = built_at < _expected_stale_cutoff(now)
     assert _served_stale(built_at, now) is expected_stale
+
+
+_SIC_DIVISION_RANGES: tuple[tuple[int, int, str], ...] = (
+    (1, 9, "Agriculture, Forestry & Fishing"),
+    (10, 14, "Mining"),
+    (15, 17, "Construction"),
+    (20, 39, "Manufacturing"),
+    (40, 49, "Transportation, Communications & Utilities"),
+    (50, 51, "Wholesale Trade"),
+    (52, 59, "Retail Trade"),
+    (60, 67, "Finance, Insurance & Real Estate"),
+    (70, 89, "Services"),
+    (91, 99, "Public Administration"),
+)
+
+_EXPECTED_SIC_BY_CODE: dict[int, str] = {
+    code: name
+    for lo, hi, name in _SIC_DIVISION_RANGES
+    for major in range(lo, hi + 1)
+    for code in (major, *range(major * 100, major * 100 + 100))
+}
+
+_SHARE_CLASS_COUNT = st.floats(
+    min_value=1.0,
+    max_value=1e11,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_SHARE_CLASS_RATIO = st.floats(
+    min_value=1e-4,
+    max_value=1e4,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_EPS_VALUE = st.floats(
+    min_value=1e-2,
+    max_value=1e4,
+    allow_nan=False,
+    allow_infinity=False,
+)
+
+
+@settings(deadline=None, max_examples=250)
+@given(code=st.integers(min_value=0, max_value=9999))
+@example(0)
+@example(100)
+@example(1800)
+@example(6800)
+@example(9000)
+@example(9995)
+def test_sic_division_valid_domain_mapping(code: int) -> None:
+    expected = _EXPECTED_SIC_BY_CODE.get(code)
+    assert sic_division(code) == expected
+    assert sic_division(f" {code} ") == expected
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    division=st.sampled_from(_SIC_DIVISION_RANGES),
+    data=st.data(),
+    four_digit=st.booleans(),
+    suffix=st.integers(min_value=0, max_value=99),
+)
+def test_sic_division_covers_each_division_short_and_four_digit(
+    division: tuple[int, int, str],
+    data: st.DataObject,
+    four_digit: bool,
+    suffix: int,
+) -> None:
+    lo, hi, name = division
+    major = data.draw(st.integers(min_value=lo, max_value=hi))
+    code = major * 100 + suffix if four_digit else major
+    assert sic_division(code) == name
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    bad=st.one_of(
+        st.none(),
+        st.integers(max_value=-1),
+        st.integers(min_value=10_000),
+        st.just(0),
+        st.integers(min_value=18, max_value=19),
+        st.integers(min_value=68, max_value=69),
+        st.just(90),
+        st.integers(min_value=1800, max_value=1999),
+        st.integers(min_value=6800, max_value=6999),
+        st.integers(min_value=9000, max_value=9099),
+    )
+)
+@example(None)
+@example(-1)
+@example(1800)
+@example(10_000)
+def test_sic_division_negative_out_of_range_and_unmapped_return_none(
+    bad: int | None,
+) -> None:
+    assert sic_division(bad) is None
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    traded_count=st.one_of(st.none(), _SHARE_CLASS_COUNT),
+    other_specs=st.dictionaries(
+        st.sampled_from(["x:A", "x:C", "x:D"]),
+        st.tuples(_SHARE_CLASS_COUNT, _SHARE_CLASS_RATIO),
+        min_size=1,
+        max_size=3,
+    ),
+    scale=_POSITIVE_SCALE,
+)
+def test_equivalent_shares_cover_counts_scale_linearly_by_ratio(
+    traded_count: float | None,
+    other_specs: dict[str, tuple[float, float]],
+    scale: float,
+) -> None:
+    entry: dict[str, Any] = {
+        "traded_class": "x:B",
+        "ratios": {cls: {"ratio": ratio} for cls, (_, ratio) in other_specs.items()},
+    }
+    cover: dict[str, float] = {cls: count for cls, (count, _) in other_specs.items()}
+    if traded_count is not None:
+        cover["x:B"] = traded_count
+
+    shares, how = share_classes.equivalent_shares(entry, {"cover": cover})
+    expected = (traded_count or 0.0) + sum(
+        count * ratio for count, ratio in other_specs.values()
+    )
+    assert shares is not None
+    assert math.isclose(shares, expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert "cover" in how
+
+    scaled_shares, scaled_how = share_classes.equivalent_shares(
+        entry,
+        {"cover": {cls: count * scale for cls, count in cover.items()}},
+    )
+    assert scaled_shares is not None
+    assert math.isclose(scaled_shares, shares * scale, rel_tol=1e-9, abs_tol=1e-9)
+    assert "cover" in scaled_how
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    traded_count=_SHARE_CLASS_COUNT,
+    other_count=_SHARE_CLASS_COUNT,
+    unknown_cls=st.sampled_from(["x:Y", "x:Z"]),
+    reason_text=st.text(
+        alphabet=st.characters(
+            whitelist_categories=("L", "N", "Zs"),
+            min_codepoint=32,
+            max_codepoint=126,
+        ),
+        min_size=1,
+        max_size=40,
+    ).filter(lambda s: s.strip() != ""),
+    use_diluted=st.booleans(),
+    diluted_mode=st.sampled_from([False, "auto"]),
+)
+def test_equivalent_shares_unknown_or_null_ratio_returns_none_with_reason(
+    traded_count: float,
+    other_count: float,
+    unknown_cls: str,
+    reason_text: str,
+    use_diluted: bool,
+    diluted_mode: bool | str,
+) -> None:
+    def _filing(other_cls: str) -> dict[str, Any]:
+        cover = {"x:B": traded_count, other_cls: other_count}
+        if use_diluted:
+            return {
+                "cover": cover,
+                "diluted": {"x:B": traded_count},
+                "basic": {"x:B": traded_count, other_cls: other_count},
+            }
+        return {"cover": cover}
+
+    unknown_entry: dict[str, Any] = {
+        "traded_class": "x:B",
+        "ratios": {"x:A": {"ratio": 1500}},
+        "diluted_includes_other_classes": diluted_mode,
+    }
+    shares_unknown, how_unknown = share_classes.equivalent_shares(
+        unknown_entry, _filing(unknown_cls)
+    )
+    assert shares_unknown is None
+    assert unknown_cls in how_unknown
+
+    null_entry: dict[str, Any] = {
+        "traded_class": "x:B",
+        "ratios": {"x:C": {"ratio": None, "reason": reason_text}},
+        "diluted_includes_other_classes": diluted_mode,
+    }
+    shares_null, how_null = share_classes.equivalent_shares(null_entry, _filing("x:C"))
+    assert shares_null is None
+    assert "x:C" in how_null
+    assert reason_text in how_null
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    traded_count=_SHARE_CLASS_COUNT,
+    other_count=_SHARE_CLASS_COUNT,
+    eps_traded=_EPS_VALUE,
+    eps_other=_EPS_VALUE,
+    use_diluted=st.booleans(),
+)
+def test_equivalent_shares_eps_basic_ratio_scales_by_eps(
+    traded_count: float,
+    other_count: float,
+    eps_traded: float,
+    eps_other: float,
+    use_diluted: bool,
+) -> None:
+    entry: dict[str, Any] = {
+        "traded_class": "x:A",
+        "ratios": {"x:C": {"ratio": "eps_basic_ratio"}},
+        "diluted_includes_other_classes": False,
+    }
+    filing: dict[str, Any] = {
+        "eps_basic": {"x:A": eps_traded, "x:C": eps_other},
+    }
+    if use_diluted:
+        filing["diluted"] = {"x:A": traded_count}
+        filing["basic"] = {"x:A": traded_count, "x:C": other_count}
+    else:
+        filing["cover"] = {"x:A": traded_count, "x:C": other_count}
+
+    shares, how = share_classes.equivalent_shares(entry, filing)
+    expected = traded_count + other_count * (eps_other / eps_traded)
+    assert shares is not None
+    assert math.isclose(shares, expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert ("diluted" if use_diluted else "cover") in how
+
+    zero_eps_filing = {**filing, "eps_basic": {"x:A": 0.0, "x:C": eps_other}}
+    missing_shares, missing_how = share_classes.equivalent_shares(entry, zero_eps_filing)
+    assert missing_shares is None
+    assert "x:C" in missing_how
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    basic_traded=_SHARE_CLASS_COUNT,
+    other_specs=st.dictionaries(
+        st.sampled_from(["x:B", "x:C"]),
+        st.tuples(_SHARE_CLASS_COUNT, _SHARE_CLASS_RATIO),
+        min_size=1,
+        max_size=2,
+    ),
+    as_converted=st.booleans(),
+    extra_frac=st.floats(
+        min_value=0.0, max_value=2.0, allow_nan=False, allow_infinity=False
+    ),
+    gap_frac=st.floats(
+        min_value=0.0, max_value=0.95, allow_nan=False, allow_infinity=False
+    ),
+)
+def test_equivalent_shares_auto_mode_as_converted_vs_sum(
+    basic_traded: float,
+    other_specs: dict[str, tuple[float, float]],
+    as_converted: bool,
+    extra_frac: float,
+    gap_frac: float,
+) -> None:
+    entry: dict[str, Any] = {
+        "traded_class": "x:A",
+        "ratios": {cls: {"ratio": ratio} for cls, (_, ratio) in other_specs.items()},
+        "diluted_includes_other_classes": "auto",
+    }
+    converted = sum(count * ratio for count, ratio in other_specs.values())
+    total_basic = basic_traded + converted
+    if as_converted:
+        diluted_traded = total_basic * (1.0 + extra_frac)
+        assume(diluted_traded >= total_basic)
+        expected = diluted_traded
+    else:
+        diluted_traded = basic_traded + converted * gap_frac
+        assume(diluted_traded < total_basic)
+        expected = diluted_traded + converted
+
+    basic_counts = {"x:A": basic_traded, **{cls: count for cls, (count, _) in other_specs.items()}}
+    filing: dict[str, Any] = {
+        "diluted": {"x:A": diluted_traded},
+        "basic": basic_counts,
+    }
+    shares, how = share_classes.equivalent_shares(entry, filing)
+    assert shares is not None
+    assert math.isclose(shares, expected, rel_tol=1e-9, abs_tol=1e-9)
+    assert "diluted" in how
