@@ -20,8 +20,6 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app import edgar, quote
-from app.metrics import StatementRow
-from tests.narrow import number
 
 
 def _entry(
@@ -182,12 +180,6 @@ class TestPostFilingSplits(unittest.TestCase):
         ):
             return edgar.statements_for_ticker("SNDK")
 
-    def test_split_after_latest_filing_adjusts_shares(self):
-        splits = _yahoo_splits_payload(1795185000, 8.0, 1.0)
-        _years, statements, _cik, _name = self._run_statements(_sndk_payload(), splits)
-        self.assertEqual(statements[2026]["shares"], 1_240_000_000.0)
-        self.assertEqual(statements[2025]["shares"], 1_160_000_000.0)
-
     def test_no_double_adjust_after_restating_10q(self):
         extra_shares = [
             _entry(
@@ -215,47 +207,6 @@ class TestPostFilingSplits(unittest.TestCase):
         )
         self.assertEqual(statements[2026]["shares"], 1_240_000_000.0)
         self.assertEqual(statements[2025]["shares"], 1_160_000_000.0)
-
-    def test_split_before_latest_filing_ignored(self):
-        splits = _yahoo_splits_payload(1735732800, 8.0, 1.0)
-        _years, statements, _cik, _name = self._run_statements(_sndk_payload(), splits)
-        self.assertEqual(statements[2026]["shares"], 155_000_000.0)
-        self.assertEqual(statements[2025]["shares"], 145_000_000.0)
-
-    def test_reported_dps_divided_by_split(self):
-        extra_gaap = {
-            "CommonStockDividendsPerShareDeclared": {
-                "units": {
-                    "USD/shares": [
-                        _entry(
-                            start="2025-06-28",
-                            end="2026-07-03",
-                            val=0.8,
-                            fy=2026,
-                            filed="2026-08-17",
-                        )
-                    ]
-                }
-            },
-            "PaymentsOfDividends": {
-                "units": {
-                    "USD": [
-                        _entry(
-                            start="2025-06-28",
-                            end="2026-07-03",
-                            val=250_000_000.0,
-                            fy=2026,
-                            filed="2026-08-17",
-                        )
-                    ]
-                }
-            },
-        }
-        splits = _yahoo_splits_payload(1795185000, 8.0, 1.0)
-        _years, statements, _cik, _name = self._run_statements(
-            _sndk_payload(extra_gaap=extra_gaap), splits
-        )
-        self.assertAlmostEqual(statements[2026]["dividends_per_share"], 0.1)
 
     def test_recent_splits_parses_yahoo_payload(self):
         splits_payload = _yahoo_splits_payload(1795185000, 8.0, 1.0)
@@ -381,48 +332,6 @@ class TestPostFilingSplits(unittest.TestCase):
         }
         parsed = quote._parse_yahoo_splits(payload)
         self.assertEqual(parsed, [quote.Split(date(2026, 11, 20), 0.1)])
-
-    def test_apply_market_splits_and_latest_filed_edge_cases(self):
-        self.assertIsNone(edgar.latest_filed({}))
-        payload = _sndk_payload()
-        self.assertEqual(edgar.latest_filed(payload), date(2026, 8, 17))
-
-        rows: dict[int, StatementRow] = {
-            2026: {
-                "shares": 100.0,
-                "dividends_per_share": 0.8,
-                "owner_earnings": 500.0,
-                "dividends": 50.0,
-            },
-            2025: {
-                "shares": None,
-                "dividends_per_share": None,
-                "owner_earnings": 400.0,
-                "dividends": None,
-            },
-        }
-        edgar.apply_market_splits(
-            rows,
-            [
-                quote.Split(date(2026, 8, 17), 5.0),
-                quote.Split(date(2026, 9, 1), 2.0),
-                quote.Split(date(2026, 11, 20), 4.0),
-            ],
-            basis=date(2026, 8, 17),
-        )
-        self.assertEqual(rows[2026]["shares"], 800.0)
-        self.assertAlmostEqual(number(rows[2026]["dividends_per_share"]), 0.1)
-        self.assertEqual(rows[2026]["owner_earnings"], 500.0)
-        self.assertEqual(rows[2026]["dividends"], 50.0)
-        self.assertIsNone(rows[2025]["shares"])
-        self.assertIsNone(rows[2025]["dividends_per_share"])
-
-        edgar.apply_market_splits(
-            rows,
-            [quote.Split(date(2026, 11, 20), 8.0)],
-            basis=None,
-        )
-        self.assertEqual(rows[2026]["shares"], 800.0)
 
     def test_traversal_ticker_rejected(self):
         self.assertEqual(quote.recent_splits("../etc/passwd"), [])

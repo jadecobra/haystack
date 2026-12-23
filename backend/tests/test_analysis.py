@@ -2,7 +2,6 @@ import os
 import unittest
 import unittest.mock
 from pathlib import Path
-from typing import Unpack
 from unittest import mock
 from urllib.parse import urlsplit
 
@@ -15,12 +14,8 @@ from app.metrics import (
     LOCKED_LABELS,
     SCHEMA_VERSION,
     TREASURY_LABEL,
-    StatementRow,
-    build_table,
-    compute_year,
 )
 from app.sources import analyze
-from tests.narrow import number
 
 
 class TestMetrics(unittest.TestCase):
@@ -38,172 +33,6 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(LOCKED_LABELS[0], "Owner Earnings / Last Close Price")
         self.assertEqual(LOCKED_LABELS[-1], TREASURY_LABEL)
         self.assertEqual(LOCKED_LABELS[-2], "30 Year Treasury (DGS30)")
-
-    def test_compute_and_table(self):
-        stmt: StatementRow = {
-            "revenue": 100,
-            "net_income": 10,
-            "equity": 50,
-            "assets": 200,
-            "total_liabilities": 150,
-            "debt": 40,
-            "owner_earnings": 20,
-            "dividends": 5,
-            "shares": 10,
-            "cash": 8,
-        }
-        year = compute_year(stmt, 0.05, previous_close=100.0)
-        self.assertAlmostEqual(number(year["Net Income / Revenue"]), 0.1)
-        self.assertAlmostEqual(number(year["Shares Outstanding"]), 10)
-        self.assertAlmostEqual(number(year["Owner Earnings per Share"]), 2.0)
-        self.assertAlmostEqual(number(year["Owner Earnings / Last Close Price"]), 0.02)
-        self.assertAlmostEqual(number(year["Cash per Share / Last Close Price"]), 0.008)
-        self.assertAlmostEqual(number(year["Revenue per Share / Last Close Price"]), 0.1)
-        self.assertAlmostEqual(number(year["Dividends per Share / Last Close Price"]), 0.005)
-        self.assertAlmostEqual(number(year["Net Income per Share / Last Close Price"]), 0.01)
-        self.assertAlmostEqual(number(year["Assets per Share / Last Close Price"]), 0.2)
-        self.assertAlmostEqual(number(year["Equity per Share / Last Close Price"]), 0.05)
-        self.assertAlmostEqual(number(year[TREASURY_LABEL]), 40.0)
-        self.assertAlmostEqual(number(year["30 Year Treasury (DGS30)"]), 0.05)
-        rows = build_table([2024], {2024: stmt}, {2024: 0.05}, previous_close=100.0)
-        self.assertEqual(len(rows), 40)
-        self.assertEqual(rows[0]["metric"], "Owner Earnings / Last Close Price")
-        self.assertEqual(rows[0]["values"]["2024"], "2.00%")
-        self.assertAlmostEqual(rows[0]["raw"]["2024"], 0.02)
-        ni_rev = next(r for r in rows if r["metric"] == "Net Income / Revenue")
-        self.assertEqual(ni_rev["values"]["2024"], "10.0%")
-        self.assertAlmostEqual(ni_rev["raw"]["2024"], 0.1)
-        yield_row = next(r for r in rows if r["metric"] == "Owner Earnings / Last Close Price")
-        self.assertEqual(yield_row["values"]["2024"], "2.00%")
-        self.assertAlmostEqual(yield_row["raw"]["2024"], 0.02)
-        cash_yield = next(r for r in rows if r["metric"] == "Cash per Share / Last Close Price")
-        self.assertEqual(cash_yield["values"]["2024"], "0.80%")
-        self.assertAlmostEqual(cash_yield["raw"]["2024"], 0.008)
-        shares_row = next(r for r in rows if r["metric"] == "Shares Outstanding")
-        self.assertEqual(shares_row["values"]["2024"], "10")
-        self.assertAlmostEqual(shares_row["raw"]["2024"], 10)
-        treasury = next(r for r in rows if r["metric"] == TREASURY_LABEL)
-        self.assertTrue(treasury["values"]["2024"].startswith("$"))
-        self.assertAlmostEqual(treasury["raw"]["2024"], 40.0)
-        dgs30 = next(r for r in rows if r["metric"] == "30 Year Treasury (DGS30)")
-        self.assertEqual(dgs30["values"]["2024"], "5.00%")
-        self.assertAlmostEqual(dgs30["raw"]["2024"], 0.05)
-
-    def test_owner_earnings_yield_missing_close(self):
-        stmt: StatementRow = {
-            "revenue": 100,
-            "net_income": 10,
-            "equity": 50,
-            "assets": 200,
-            "total_liabilities": 150,
-            "debt": 40,
-            "owner_earnings": 20,
-            "dividends": 5,
-            "shares": 10,
-            "cash": 8,
-        }
-        year = compute_year(stmt, 0.05, previous_close=None)
-        self.assertIsNone(year["Owner Earnings / Last Close Price"])
-        rows = build_table([2024], {2024: stmt}, {2024: 0.05})
-        yield_row = next(r for r in rows if r["metric"] == "Owner Earnings / Last Close Price")
-        self.assertEqual(yield_row["values"]["2024"], "—")
-
-    def test_owner_earnings_yield_missing_owner_earnings(self):
-        stmt: StatementRow = {
-            "revenue": 100,
-            "net_income": 10,
-            "equity": 50,
-            "assets": 200,
-            "total_liabilities": 150,
-            "debt": 40,
-            "owner_earnings": None,
-            "dividends": 5,
-            "shares": 10,
-            "cash": 8,
-        }
-        year = compute_year(stmt, 0.05, previous_close=100.0)
-        self.assertIsNone(year["Owner Earnings / Last Close Price"])
-        rows = build_table(
-            [2024], {2024: stmt}, {2024: 0.05}, previous_close=100.0
-        )
-        yield_row = next(r for r in rows if r["metric"] == "Owner Earnings / Last Close Price")
-        self.assertEqual(yield_row["values"]["2024"], "—")
-
-    def _ntav_stmt(self, **overrides: Unpack[StatementRow]) -> StatementRow:
-        stmt: StatementRow = {
-            "revenue": 100,
-            "net_income": 10,
-            "equity": 50,
-            "assets": 200,
-            "total_liabilities": 150,
-            "debt": 40,
-            "owner_earnings": 20,
-            "dividends": 5,
-            "shares": 10,
-            "cash": 8,
-            "stockholders_equity": 50,
-            "goodwill": 10,
-            "intangibles_ex_goodwill": 5,
-            "preferred_stock": 5,
-        }
-        stmt.update(overrides)
-        return stmt
-
-    def test_net_tangible_asset_value_normal_year(self):
-        year = compute_year(self._ntav_stmt(), 0.05, previous_close=100.0)
-        self.assertAlmostEqual(number(year["Net Tangible Asset Value per Share"]), 3.0)
-        self.assertAlmostEqual(
-            number(year["Net Tangible Asset Value per Share / Last Close Price"]), 0.03
-        )
-        self.assertAlmostEqual(number(year["Last Close Price / Owner Earnings per Share"]), 50.0)
-        self.assertAlmostEqual(number(year["Last Close Price / Cash per Share"]), 125.0)
-        self.assertAlmostEqual(number(year["Last Close Price / Net Income per Share"]), 100.0)
-        self.assertAlmostEqual(number(year["Last Close Price / Equity per Share"]), 20.0)
-        self.assertAlmostEqual(number(year["Last Close Price / Assets per Share"]), 5.0)
-        self.assertAlmostEqual(number(year["Last Close Price / Revenue per Share"]), 10.0)
-        rows = build_table([2024], {2024: self._ntav_stmt()}, {2024: 0.05}, previous_close=100.0)
-        ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
-        self.assertEqual(ntav["values"]["2024"], "$3.00")
-        multiple = next(
-            r for r in rows if r["metric"] == "Last Close Price / Owner Earnings per Share"
-        )
-        self.assertEqual(multiple["values"]["2024"], "50.00x")
-
-    def test_net_tangible_asset_value_missing_goodwill_is_zero(self):
-        year = compute_year(
-            self._ntav_stmt(goodwill=None), 0.05, previous_close=100.0
-        )
-        self.assertAlmostEqual(number(year["Net Tangible Asset Value per Share"]), 4.0)
-
-    def test_net_tangible_asset_value_missing_equity_is_blank(self):
-        year = compute_year(
-            self._ntav_stmt(stockholders_equity=None), 0.05, previous_close=100.0
-        )
-        self.assertIsNone(year["Net Tangible Asset Value per Share"])
-        self.assertIsNone(year["Net Tangible Asset Value per Share / Last Close Price"])
-        rows = build_table(
-            [2024],
-            {2024: self._ntav_stmt(stockholders_equity=None)},
-            {2024: 0.05},
-            previous_close=100.0,
-        )
-        ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
-        self.assertEqual(ntav["values"]["2024"], "—")
-
-    def test_net_tangible_asset_value_negative_stays_negative(self):
-        year = compute_year(
-            self._ntav_stmt(stockholders_equity=10, goodwill=30),
-            0.05,
-            previous_close=100.0,
-        )
-        self.assertAlmostEqual(number(year["Net Tangible Asset Value per Share"]), -3.0)
-        rows = build_table(
-            [2024],
-            {2024: self._ntav_stmt(stockholders_equity=10, goodwill=30)},
-            previous_close=100.0,
-        )
-        ntav = next(r for r in rows if r["metric"] == "Net Tangible Asset Value per Share")
-        self.assertEqual(ntav["values"]["2024"], "-$3.00")
 
 
 class TestAnalysis(unittest.TestCase):

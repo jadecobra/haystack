@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from datetime import date, timedelta
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from app.edgar import (
     apply_market_splits,
     compose_debt,
     fiscal_year_label,
+    latest_filed,
     map_companyfacts_to_statements,
 )
 from app.metrics import (
@@ -27,6 +29,7 @@ from app.metrics import (
     LOCKED_GROUPS,
     LOCKED_LABELS,
     PERCENT_LABELS,
+    PRICE_MULTIPLE_LABELS,
     TREASURY_LABEL,
     StatementRow,
     build_table,
@@ -319,6 +322,225 @@ def test_zero_or_none_denominators_never_raise_and_format_dash(
         else:
             assert val is None
     assert format_cell(label, None) == "—"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    stockholders_equity=_FINITE_AMOUNT,
+    goodwill=_SIGNED_NONZERO_OR_NONE,
+    intangibles=_SIGNED_NONZERO_OR_NONE,
+    preferred=_SIGNED_NONZERO_OR_NONE,
+    shares=_POSITIVE_SHARES,
+    previous_close=_POSITIVE_PRICE,
+)
+def test_ntav_formula_missing_components_and_negative_sign(
+    stockholders_equity: float,
+    goodwill: float | None,
+    intangibles: float | None,
+    preferred: float | None,
+    shares: float,
+    previous_close: float,
+) -> None:
+    stmt: StatementRow = {
+        "stockholders_equity": stockholders_equity,
+        "goodwill": goodwill,
+        "intangibles_ex_goodwill": intangibles,
+        "preferred_stock": preferred,
+        "shares": shares,
+    }
+    year = compute_year(stmt, 0.05, previous_close=previous_close)
+    expected_tangible = (
+        ((stockholders_equity - (goodwill or 0.0)) - (intangibles or 0.0)) - (preferred or 0.0)
+    )
+    expected_ntav_ps = expected_tangible / shares
+    actual_ntav_ps = year["Net Tangible Asset Value per Share"]
+    scale = (
+        max(
+            1.0,
+            abs(stockholders_equity),
+            abs(goodwill or 0.0),
+            abs(intangibles or 0.0),
+            abs(preferred or 0.0),
+        )
+        / shares
+    )
+    assert actual_ntav_ps is not None
+    assert math.isclose(actual_ntav_ps, expected_ntav_ps, rel_tol=1e-9, abs_tol=1e-9 * scale)
+    _assert_close_or_both_none(
+        year["Net Tangible Asset Value per Share / Last Close Price"],
+        expected_ntav_ps / previous_close,
+        rel_tol=1e-9,
+        abs_tol=1e-9 * max(1.0, scale / previous_close),
+    )
+
+    zero_filled_stmt: StatementRow = {
+        "stockholders_equity": stockholders_equity,
+        "goodwill": 0.0 if goodwill is None else goodwill,
+        "intangibles_ex_goodwill": 0.0 if intangibles is None else intangibles,
+        "preferred_stock": 0.0 if preferred is None else preferred,
+        "shares": shares,
+    }
+    assert (
+        compute_year(zero_filled_stmt, 0.05, previous_close=previous_close)[
+            "Net Tangible Asset Value per Share"
+        ]
+        == actual_ntav_ps
+    )
+
+    table = build_table([2024], {2024: stmt}, {2024: 0.05}, previous_close=previous_close)
+    ntav_row = next(r for r in table if r["metric"] == "Net Tangible Asset Value per Share")
+    if expected_ntav_ps < 0:
+        assert actual_ntav_ps < 0
+        assert ntav_row["values"]["2024"].startswith("-$")
+    else:
+        assert actual_ntav_ps >= 0
+        assert ntav_row["values"]["2024"].startswith("$")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    stockholders_equity=_FINITE_AMOUNT,
+    goodwill=_SIGNED_NONZERO_OR_NONE,
+    intangibles=_SIGNED_NONZERO_OR_NONE,
+    preferred=_SIGNED_NONZERO_OR_NONE,
+    shares=_POSITIVE_SHARES,
+    previous_close=_POSITIVE_PRICE,
+    mode=st.sampled_from(
+        [
+            "null_equity",
+            "omitted_equity",
+            "omitted_goodwill",
+            "omitted_intangibles",
+            "omitted_preferred",
+        ]
+    ),
+)
+def test_ntav_missing_or_null_equity_or_omitted_key_returns_none(
+    stockholders_equity: float,
+    goodwill: float | None,
+    intangibles: float | None,
+    preferred: float | None,
+    shares: float,
+    previous_close: float,
+    mode: str,
+) -> None:
+    stmt: dict[str, float | None] = {
+        "stockholders_equity": None if mode == "null_equity" else stockholders_equity,
+        "goodwill": goodwill,
+        "intangibles_ex_goodwill": intangibles,
+        "preferred_stock": preferred,
+        "shares": shares,
+    }
+    omitted_key_by_mode = {
+        "omitted_equity": "stockholders_equity",
+        "omitted_goodwill": "goodwill",
+        "omitted_intangibles": "intangibles_ex_goodwill",
+        "omitted_preferred": "preferred_stock",
+    }
+    if mode in omitted_key_by_mode:
+        stmt.pop(omitted_key_by_mode[mode])
+
+    row = _as_row(stmt)
+    year = compute_year(row, 0.05, previous_close=previous_close)
+    assert year["Net Tangible Asset Value per Share"] is None
+    assert year["Net Tangible Asset Value per Share / Last Close Price"] is None
+
+    table = build_table([2024], {2024: row}, {2024: 0.05}, previous_close=previous_close)
+    for label in (
+        "Net Tangible Asset Value per Share",
+        "Net Tangible Asset Value per Share / Last Close Price",
+    ):
+        metric_row = next(r for r in table if r["metric"] == label)
+        assert metric_row["raw"]["2024"] is None
+        assert metric_row["values"]["2024"] == "—"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    stmt=_statement_dict(allow_dps_override=True),
+    year=_YEAR,
+    treasury_yield=st.one_of(st.none(), _POSITIVE_RATE),
+    previous_close=_POSITIVE_PRICE,
+)
+def test_missing_close_or_owner_earnings_blanks_close_yield_rows(
+    stmt: dict[str, float | None],
+    year: int,
+    treasury_yield: float | None,
+    previous_close: float,
+) -> None:
+    treasury_by_year = {year: treasury_yield} if treasury_yield is not None else None
+    year_key = str(year)
+
+    no_close_computed = compute_year(_as_row(stmt), treasury_yield, previous_close=None)
+    no_close_table = build_table([year], {year: _as_row(stmt)}, treasury_by_year, previous_close=None)
+    for label in CLOSE_YIELD_LABELS | PRICE_MULTIPLE_LABELS:
+        assert no_close_computed[label] is None
+        row = next(r for r in no_close_table if r["metric"] == label)
+        assert row["raw"][year_key] is None
+        assert row["values"][year_key] == "—"
+
+    no_oe_stmt = dict(stmt)
+    no_oe_stmt["owner_earnings"] = None
+    no_oe_computed = compute_year(
+        _as_row(no_oe_stmt), treasury_yield, previous_close=previous_close
+    )
+    no_oe_table = build_table(
+        [year], {year: _as_row(no_oe_stmt)}, treasury_by_year, previous_close=previous_close
+    )
+    for label in (
+        "Owner Earnings / Last Close Price",
+        "Last Close Price / Owner Earnings per Share",
+        "Owner Earnings per Share",
+        TREASURY_LABEL,
+    ):
+        assert no_oe_computed[label] is None
+        row = next(r for r in no_oe_table if r["metric"] == label)
+        assert row["raw"][year_key] is None
+        assert row["values"][year_key] == "—"
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    label=st.sampled_from(LOCKED_LABELS),
+    value=st.one_of(
+        st.none(),
+        st.just(0.0),
+        _NONZERO_MAGNITUDE,
+        _NONZERO_MAGNITUDE.map(lambda x: -x),
+        st.floats(min_value=1e-4, max_value=1e12, allow_nan=False, allow_infinity=False),
+        st.floats(min_value=1e-4, max_value=1e12, allow_nan=False, allow_infinity=False).map(
+            lambda x: -x
+        ),
+    ),
+)
+def test_format_cell_invariants(label: str, value: float | None) -> None:
+    cell = format_cell(label, value)
+    if value is None:
+        assert cell == "—"
+        return
+    is_neg = value < 0
+    assert cell.startswith("-") == is_neg
+    if label in CLOSE_YIELD_LABELS or label == "30 Year Treasury (DGS30)":
+        assert re.fullmatch(r"-?\d+\.\d{2}%", cell)
+    elif label in PRICE_MULTIPLE_LABELS:
+        assert re.fullmatch(r"-?\d+\.\d{2}x", cell)
+    elif label in PERCENT_LABELS:
+        assert re.fullmatch(r"-?\d+\.\d%", cell)
+    elif label == "Shares Outstanding":
+        if abs(value) >= 1_000_000_000:
+            assert re.fullmatch(r"-?\d+\.\d{2}B", cell)
+        elif abs(value) >= 1_000_000:
+            assert re.fullmatch(r"-?\d+\.\d{2}M", cell)
+        else:
+            assert re.fullmatch(r"-?\d{1,3}(?:,\d{3})*", cell)
+    else:
+        assert cell.startswith("-$") if is_neg else cell.startswith("$")
+        if abs(value) >= 1_000_000_000:
+            assert re.fullmatch(r"-?\$\d+\.\d{2}B", cell)
+        elif abs(value) >= 1_000_000:
+            assert re.fullmatch(r"-?\$\d+\.\d{2}M", cell)
+        else:
+            assert re.fullmatch(r"-?\$\d+\.\d{2}", cell)
 
 
 @settings(deadline=None, max_examples=100)
@@ -661,68 +883,99 @@ def test_build_payback_positive_latest_and_non_positive_average(
 @settings(deadline=None, max_examples=100)
 @given(
     row_basis=st.dates(min_value=date(2010, 1, 1), max_value=date(2026, 12, 31)),
-    shares=_POSITIVE_SHARES,
+    shares=st.one_of(st.none(), _POSITIVE_SHARES),
     dps=st.one_of(st.none(), _POSITIVE_PRICE),
     non_after_days=st.lists(st.integers(min_value=-365, max_value=0), min_size=1, max_size=5),
     bad_ratio=st.sampled_from([0.0, -2.0, math.nan, math.inf, -math.inf]),
+    basis_mode=st.sampled_from(["row_basis", "kwarg_basis", "no_basis"]),
 )
 def test_apply_market_splits_noop_for_prior_or_invalid_splits(
     row_basis: date,
-    shares: float,
+    shares: float | None,
     dps: float | None,
     non_after_days: list[int],
     bad_ratio: float,
+    basis_mode: str,
 ) -> None:
-    statements: dict[int, StatementRow] = {
-        2024: {
-            "shares": shares,
-            "dividends_per_share": dps,
-            "shares_basis_date": row_basis,
-        }
-    }
+    row: StatementRow = {"shares": shares, "dividends_per_share": dps}
+    if basis_mode == "row_basis":
+        row["shares_basis_date"] = row_basis
+    statements: dict[int, StatementRow] = {2024: row}
     original = copy.deepcopy(statements)
     prior_splits = [
         Split(row_basis + timedelta(days=offset), 2.0) for offset in non_after_days
     ]
     invalid_splits = [Split(row_basis + timedelta(days=1), bad_ratio)]
-    apply_market_splits(statements, prior_splits + invalid_splits)
+    if basis_mode == "no_basis":
+        splits = [Split(row_basis + timedelta(days=1), 2.0), *prior_splits, *invalid_splits]
+        apply_market_splits(statements, splits, basis=None)
+    else:
+        kwarg_basis = row_basis if basis_mode == "kwarg_basis" else None
+        apply_market_splits(statements, prior_splits + invalid_splits, basis=kwarg_basis)
     assert statements == original
 
 
 @settings(deadline=None, max_examples=100)
 @given(
     row_basis=st.dates(min_value=date(2010, 1, 1), max_value=date(2026, 12, 31)),
-    shares=_POSITIVE_SHARES,
-    dps=_POSITIVE_PRICE,
+    shares=st.one_of(st.none(), _POSITIVE_SHARES),
+    dps=st.one_of(st.none(), _POSITIVE_PRICE),
+    owner_earnings=_FINITE_AMOUNT,
+    dividends=_FINITE_AMOUNT,
+    prior_offsets=st.lists(st.integers(min_value=-365, max_value=0), max_size=3),
     ratios=st.lists(_SPLIT_RATIO, min_size=1, max_size=4),
+    use_row_basis=st.booleans(),
 )
 def test_apply_market_splits_scaling_and_market_cap_dps_invariant(
     row_basis: date,
-    shares: float,
-    dps: float,
+    shares: float | None,
+    dps: float | None,
+    owner_earnings: float,
+    dividends: float,
+    prior_offsets: list[int],
     ratios: list[float],
+    use_row_basis: bool,
 ) -> None:
-    statements: dict[int, StatementRow] = {
-        2024: {
-            "shares": shares,
-            "dividends_per_share": dps,
-            "shares_basis_date": row_basis,
-        }
+    row: StatementRow = {
+        "shares": shares,
+        "dividends_per_share": dps,
+        "owner_earnings": owner_earnings,
+        "dividends": dividends,
     }
-    splits = [
+    if use_row_basis:
+        row["shares_basis_date"] = row_basis
+    statements: dict[int, StatementRow] = {2024: row}
+    prior_splits = [
+        Split(row_basis + timedelta(days=offset), 5.0) for offset in prior_offsets
+    ]
+    post_splits = [
         Split(row_basis + timedelta(days=idx + 1), ratio)
         for idx, ratio in enumerate(ratios)
     ]
     total_factor = math.prod(ratios)
-    apply_market_splits(statements, splits)
+    apply_market_splits(
+        statements,
+        prior_splits + post_splits,
+        basis=None if use_row_basis else row_basis,
+    )
 
     new_shares = statements[2024]["shares"]
     new_dps = statements[2024]["dividends_per_share"]
-    assert isinstance(new_shares, float)
-    assert isinstance(new_dps, float)
-    assert math.isclose(new_shares, shares * total_factor, rel_tol=1e-9, abs_tol=1e-9)
-    assert math.isclose(new_dps, dps / total_factor, rel_tol=1e-9, abs_tol=1e-9)
-    assert math.isclose(new_shares * new_dps, shares * dps, rel_tol=1e-9, abs_tol=1e-9)
+    assert statements[2024]["owner_earnings"] == owner_earnings
+    assert statements[2024]["dividends"] == dividends
+    if shares is None:
+        assert new_shares is None
+    else:
+        assert isinstance(new_shares, float)
+        assert math.isclose(new_shares, shares * total_factor, rel_tol=1e-9, abs_tol=1e-9)
+    if dps is None:
+        assert new_dps is None
+    else:
+        assert isinstance(new_dps, float)
+        assert math.isclose(new_dps, dps / total_factor, rel_tol=1e-9, abs_tol=1e-9)
+    if shares is not None and dps is not None:
+        assert isinstance(new_shares, float) and isinstance(new_dps, float)
+        assert math.isclose(new_shares * new_dps, shares * dps, rel_tol=1e-9, abs_tol=1e-9)
 
 
 @settings(deadline=None, max_examples=100)
@@ -761,6 +1014,53 @@ def test_apply_market_splits_round_trip(
 def test_fiscal_year_label_january_cutoff(end: date) -> None:
     expected = end.year - 1 if (end.month == 1 and end.day <= 7) else end.year
     assert fiscal_year_label(end) == expected
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    valid_dates=st.lists(
+        st.dates(min_value=date(2000, 1, 1), max_value=date(2030, 12, 31)),
+        min_size=0,
+        max_size=8,
+    ),
+    dei_date=st.dates(min_value=date(2031, 1, 1), max_value=date(2035, 12, 31)),
+    invalid_filed=st.sampled_from([None, "", "not-a-date", 12345]),
+)
+def test_latest_filed_returns_max_us_gaap_filed_date(
+    valid_dates: list[date],
+    dei_date: date,
+    invalid_filed: Any,
+) -> None:
+    assert latest_filed({}) is None
+    us_gaap: dict[str, Any] = {
+        "Revenues": {
+            "units": {
+                "USD": [
+                    {"filed": d.isoformat(), "val": 1.0} for d in valid_dates[: len(valid_dates) // 2]
+                ]
+                + [{"filed": invalid_filed, "val": 2.0}]
+            }
+        },
+        "WeightedAverageNumberOfDilutedSharesOutstanding": {
+            "units": {
+                "shares": [
+                    {"filed": d.isoformat(), "val": 3.0} for d in valid_dates[len(valid_dates) // 2 :]
+                ]
+            }
+        },
+    }
+    payload: dict[str, Any] = {
+        "facts": {
+            "us-gaap": us_gaap,
+            "dei": {
+                "EntityCommonStockSharesOutstanding": {
+                    "units": {"shares": [{"filed": dei_date.isoformat(), "val": 4.0}]}
+                }
+            },
+        }
+    }
+    expected = max(valid_dates) if valid_dates else None
+    assert latest_filed(payload) == expected
 
 
 def _fy_usd(fy: int, val: float) -> dict[str, Any]:
