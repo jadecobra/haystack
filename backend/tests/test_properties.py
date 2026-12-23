@@ -25,6 +25,7 @@ from app.edgar import (
     fiscal_year_label,
     latest_filed,
     map_companyfacts_to_statements,
+    normalize_fiscal_years,
 )
 from app.metrics import (
     CLOSE_YIELD_LABELS,
@@ -46,7 +47,12 @@ from app.payback import (
     treasury_payback_years,
 )
 from app.quote import Split
-from app.tags import TAG_PREFS
+from app.tags import (
+    DISPOSAL_GROUP_CASH_TAG,
+    LABELED_CASH_TAGS,
+    RESTRICTED_CASH_TAG,
+    TAG_PREFS,
+)
 
 DOLLAR_FIELDS = (
     "revenue",
@@ -2863,3 +2869,357 @@ def test_equivalent_shares_auto_mode_as_converted_vs_sum(
     assert shares is not None
     assert math.isclose(shares, expected, rel_tol=1e-9, abs_tol=1e-9)
     assert "diluted" in how
+
+
+def _fy_duration_fact(
+    start: date,
+    end: date,
+    fy: int,
+    accn: str,
+    filed: date,
+    val: float,
+    *,
+    fp: str = "FY",
+    form: str = "10-K",
+) -> dict[str, Any]:
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "val": val,
+        "fy": fy,
+        "fp": fp,
+        "form": form,
+        "filed": filed.isoformat(),
+        "accn": accn,
+    }
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    filings=st.lists(
+        st.tuples(
+            st.dates(min_value=date(2015, 1, 1), max_value=date(2028, 12, 31)),
+            st.integers(min_value=300, max_value=380),
+            st.integers(min_value=0, max_value=120),
+            st.integers(min_value=0, max_value=2),
+            _FINITE_AMOUNT,
+        ),
+        min_size=1,
+        max_size=4,
+    ),
+)
+def test_normalize_fiscal_years_consistent_filer_returns_identity(
+    filings: list[tuple[date, int, int, int, float]],
+) -> None:
+    entries: list[dict[str, Any]] = []
+    for idx, (end, dur, filed_lag, num_comp, val) in enumerate(filings):
+        accn = f"a{idx}"
+        fy = fiscal_year_label(end)
+        filed = end + timedelta(days=filed_lag)
+        entries.append(
+            _fy_duration_fact(end - timedelta(days=dur), end, fy, accn, filed, val)
+        )
+        for comp in range(1, num_comp + 1):
+            comp_end = end - timedelta(days=365 * comp)
+            entries.append(
+                _fy_duration_fact(
+                    comp_end - timedelta(days=dur),
+                    comp_end,
+                    fy,
+                    accn,
+                    filed,
+                    val,
+                )
+            )
+    payload = _companyfacts(Revenues=entries)
+    assert normalize_fiscal_years(payload) is payload
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    end1=st.dates(min_value=date(2015, 1, 1), max_value=date(2028, 12, 31)),
+    gap_days=st.integers(min_value=350, max_value=380),
+    dur0=st.integers(min_value=350, max_value=380),
+    dur1=st.integers(min_value=350, max_value=380),
+    filed_lag0=st.integers(min_value=0, max_value=120),
+    filed_lag1=st.integers(min_value=0, max_value=120),
+    wrong_delta=st.integers(min_value=-3, max_value=3).filter(lambda d: d != 0),
+    include_comparative=st.booleans(),
+    val0=_FINITE_AMOUNT,
+    val1=_FINITE_AMOUNT,
+)
+def test_normalize_fiscal_years_rekeys_wrong_fy_by_period_end(
+    end1: date,
+    gap_days: int,
+    dur0: int,
+    dur1: int,
+    filed_lag0: int,
+    filed_lag1: int,
+    wrong_delta: int,
+    include_comparative: bool,
+    val0: float,
+    val1: float,
+) -> None:
+    end0 = end1 - timedelta(days=gap_days)
+    y0 = fiscal_year_label(end0)
+    y1 = fiscal_year_label(end1)
+    assume(y1 > y0)
+
+    wrong_fy = y1 + wrong_delta
+    filed0 = end0 + timedelta(days=filed_lag0)
+    filed1 = end1 + timedelta(days=filed_lag1)
+    entries = [
+        _fy_duration_fact(end0 - timedelta(days=dur0), end0, y0, "a1", filed0, val0),
+        _fy_duration_fact(end1 - timedelta(days=dur1), end1, wrong_fy, "a2", filed1, val1),
+        _fy_duration_fact(
+            end1 - timedelta(days=90),
+            end1,
+            wrong_fy,
+            "a2",
+            filed1,
+            val1,
+            fp="Q1",
+            form="10-Q",
+        ),
+    ]
+    if include_comparative:
+        entries.append(
+            _fy_duration_fact(
+                end0 - timedelta(days=dur0), end0, wrong_fy, "a2", filed1, val0
+            )
+        )
+
+    payload = _companyfacts(Revenues=entries)
+    original = copy.deepcopy(payload)
+    normalized = normalize_fiscal_years(payload)
+
+    assert normalized is not payload
+    assert payload == original
+
+    norm_entries = normalized["facts"]["us-gaap"]["Revenues"]["units"]["USD"]
+    for entry in norm_entries:
+        if entry["fp"] != "FY":
+            assert entry["fy"] == wrong_fy
+        elif entry["accn"] == "a2":
+            assert entry["fy"] == y1
+        else:
+            assert entry["fy"] == y0
+
+    years, statements = map_companyfacts_to_statements(payload)
+    assert years[:2] == [y1, y0]
+    assert statements[y1]["revenue"] == val1
+    assert statements[y0]["revenue"] == val0
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    valid_end=st.dates(min_value=date(2015, 1, 1), max_value=date(2028, 12, 31)),
+    valid_dur=st.integers(min_value=300, max_value=380),
+    filed_lag=st.integers(min_value=0, max_value=120),
+    stray_after_days=st.integers(min_value=1, max_value=400),
+    stray_dur=st.integers(min_value=300, max_value=380),
+    stray_fy=st.integers(min_value=2010, max_value=2035),
+    stray_first=st.booleans(),
+    wrong_delta=st.integers(min_value=-3, max_value=3).filter(lambda d: d != 0),
+    val_valid=_FINITE_AMOUNT,
+    val_stray=_FINITE_AMOUNT,
+)
+def test_normalize_fiscal_years_ignores_facts_dated_after_filed(
+    valid_end: date,
+    valid_dur: int,
+    filed_lag: int,
+    stray_after_days: int,
+    stray_dur: int,
+    stray_fy: int,
+    stray_first: bool,
+    wrong_delta: int,
+    val_valid: float,
+    val_stray: float,
+) -> None:
+    filed = valid_end + timedelta(days=filed_lag)
+    stray_end = filed + timedelta(days=stray_after_days)
+    valid_fy = fiscal_year_label(valid_end)
+
+    valid_fact = _fy_duration_fact(
+        valid_end - timedelta(days=valid_dur), valid_end, valid_fy, "a1", filed, val_valid
+    )
+    stray_fact = _fy_duration_fact(
+        stray_end - timedelta(days=stray_dur), stray_end, stray_fy, "a1", filed, val_stray
+    )
+    entries = [stray_fact, valid_fact] if stray_first else [valid_fact, stray_fact]
+    payload = _companyfacts(Revenues=entries)
+    assert normalize_fiscal_years(payload) is payload
+
+    miskeyed_fact = {**valid_fact, "fy": valid_fy + wrong_delta}
+    miskeyed_entries = (
+        [stray_fact, miskeyed_fact] if stray_first else [miskeyed_fact, stray_fact]
+    )
+    rekeyed = normalize_fiscal_years(_companyfacts(Revenues=miskeyed_entries))
+    assert rekeyed["facts"]["us-gaap"]["Revenues"]["units"]["USD"][0]["fy"] == valid_fy
+    assert rekeyed["facts"]["us-gaap"]["Revenues"]["units"]["USD"][1]["fy"] == valid_fy
+
+
+def _assert_cash_year(
+    statements: dict[int, StatementRow],
+    cash_row: dict[str, Any],
+    year: int,
+    expected_tag: str,
+    expected_val: float,
+    share_count: float,
+) -> None:
+    assert statements[year]["cash"] == expected_val
+    assert statements[year]["cash_tag"] == expected_tag
+    raw_per_share = cash_row["raw"][str(year)]
+    assert raw_per_share is not None
+    assert math.isclose(
+        raw_per_share, expected_val / share_count, rel_tol=1e-9, abs_tol=1e-9
+    )
+    cell_text = cash_row["values"][str(year)]
+    if expected_tag in LABELED_CASH_TAGS:
+        assert "incl. restricted" in cell_text
+    else:
+        assert "incl. restricted" not in cell_text
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    year_specs=st.dictionaries(
+        st.integers(min_value=2015, max_value=2028),
+        st.tuples(
+            st.lists(
+                st.one_of(st.none(), _FINITE_AMOUNT),
+                min_size=len(TAG_PREFS["cash"]),
+                max_size=len(TAG_PREFS["cash"]),
+            ),
+            _POSITIVE_SHARES,
+            _FINITE_AMOUNT,
+        ),
+        min_size=1,
+        max_size=5,
+    ),
+)
+def test_map_statements_cash_tag_precedence_and_label(
+    year_specs: dict[int, tuple[list[float | None], float, float]],
+) -> None:
+    cash_ladder = TAG_PREFS["cash"]
+    us_gaap: dict[str, Any] = {
+        "NetIncomeLoss": {
+            "units": {
+                "USD": [_fy_usd(year, ni) for year, (_, _, ni) in year_specs.items()]
+            }
+        },
+        "WeightedAverageNumberOfDilutedSharesOutstanding": {
+            "units": {
+                "shares": [
+                    {**_fy_usd(year, share_count), "start": f"{year}-01-01"}
+                    for year, (_, share_count, _) in year_specs.items()
+                ]
+            }
+        },
+    }
+    for idx, tag in enumerate(cash_ladder):
+        tag_entries = [
+            _fy_usd(year, val)
+            for year, (cash_vals, _, _) in year_specs.items()
+            if (val := cash_vals[idx]) is not None
+        ]
+        if tag_entries:
+            us_gaap[tag] = {"units": {"USD": tag_entries}}
+
+    years, statements = map_companyfacts_to_statements({"facts": {"us-gaap": us_gaap}})
+    cash_row = next(
+        row for row in build_table(years, statements) if row["metric"] == "Cash per Share"
+    )
+
+    for year, (cash_vals, share_count, _) in year_specs.items():
+        winner = next(
+            (
+                (tag, val)
+                for tag, val in zip(cash_ladder, cash_vals, strict=True)
+                if val is not None
+            ),
+            None,
+        )
+        if winner is None:
+            assert statements[year]["cash"] is None
+            assert statements[year]["cash_tag"] is None
+            assert cash_row["values"][str(year)] == "—"
+            continue
+
+        expected_tag, expected_val = winner
+        _assert_cash_year(
+            statements, cash_row, year, expected_tag, expected_val, share_count
+        )
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    shared_year=st.integers(min_value=2015, max_value=2027),
+    later_gap=st.integers(min_value=1, max_value=3),
+    pair_indices=st.integers(min_value=0, max_value=len(TAG_PREFS["cash"]) - 2).flatmap(
+        lambda earlier: st.tuples(
+            st.just(earlier),
+            st.integers(min_value=earlier + 1, max_value=len(TAG_PREFS["cash"]) - 1),
+        )
+    ),
+    earlier_val=_FINITE_AMOUNT,
+    later_shared_val=_FINITE_AMOUNT,
+    later_only_val=_FINITE_AMOUNT,
+    shares=_POSITIVE_SHARES,
+    ni=_FINITE_AMOUNT,
+)
+def test_map_statements_later_cash_tag_fills_only_missing_years(
+    shared_year: int,
+    later_gap: int,
+    pair_indices: tuple[int, int],
+    earlier_val: float,
+    later_shared_val: float,
+    later_only_val: float,
+    shares: float,
+    ni: float,
+) -> None:
+    earlier_idx, later_idx = pair_indices
+    earlier_tag = TAG_PREFS["cash"][earlier_idx]
+    later_tag = TAG_PREFS["cash"][later_idx]
+    missing_year = shared_year + later_gap
+
+    us_gaap: dict[str, Any] = {
+        earlier_tag: {"units": {"USD": [_fy_usd(shared_year, earlier_val)]}},
+        later_tag: {
+            "units": {
+                "USD": [
+                    _fy_usd(shared_year, later_shared_val),
+                    _fy_usd(missing_year, later_only_val),
+                ]
+            }
+        },
+        "WeightedAverageNumberOfDilutedSharesOutstanding": {
+            "units": {
+                "shares": [
+                    {**_fy_usd(shared_year, shares), "start": f"{shared_year}-01-01"},
+                    {**_fy_usd(missing_year, shares), "start": f"{missing_year}-01-01"},
+                ]
+            }
+        },
+        "NetIncomeLoss": {
+            "units": {
+                "USD": [_fy_usd(shared_year, ni), _fy_usd(missing_year, ni)]
+            }
+        },
+    }
+
+    years, statements = map_companyfacts_to_statements({"facts": {"us-gaap": us_gaap}})
+    cash_row = next(
+        row for row in build_table(years, statements) if row["metric"] == "Cash per Share"
+    )
+    _assert_cash_year(
+        statements, cash_row, shared_year, earlier_tag, earlier_val, shares
+    )
+    _assert_cash_year(
+        statements, cash_row, missing_year, later_tag, later_only_val, shares
+    )
+
+    assert (
+        RESTRICTED_CASH_TAG in LABELED_CASH_TAGS
+        and DISPOSAL_GROUP_CASH_TAG in LABELED_CASH_TAGS
+    )
