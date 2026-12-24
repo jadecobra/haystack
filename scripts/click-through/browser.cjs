@@ -20,7 +20,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
-const { evaluateFrameBudget, summarizeTrace } = require('./perf-trace.cjs');
+const { evaluateFrameBudget, summarizeTrace, summarizeWebVitals } = require('./perf-trace.cjs');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const skillDir = path.join(repoRoot, '.cursor/skills/verify-haystack');
@@ -1009,6 +1009,7 @@ if (require.main === module) (async () => {
   if (cmd === 'analyze') {
     await context.addInitScript(() => {
       window.__perfLongFrames = [];
+      window.__perfLcpEntries = [];
       if (typeof PerformanceObserver !== 'function') return;
       for (const entryType of ['longtask', 'long-animation-frame']) {
         try {
@@ -1028,6 +1029,19 @@ if (require.main === module) (async () => {
         } catch {
           /* entryType not supported in this browser build */
         }
+      }
+      try {
+        const lcpObserver = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            window.__perfLcpEntries.push({
+              startTime: entry.startTime,
+              size: entry.size,
+            });
+          }
+        });
+        lcpObserver.observe({ type: 'largest-contentful-paint', buffered: true });
+      } catch {
+        /* largest-contentful-paint not supported in this browser build */
       }
     });
   }
@@ -1195,6 +1209,26 @@ if (require.main === module) (async () => {
       await cdp.send('Tracing.end');
       await traceComplete;
       const observerEntries = await page.evaluate(() => window.__perfLongFrames || []);
+      const browserTimings = await page.evaluate(() => {
+        const nav = performance.getEntriesByType('navigation')[0] || null;
+        const resources = performance.getEntriesByType('resource').map((r) => ({
+          name: r.name,
+          duration: r.duration,
+          transferSize: r.transferSize,
+        }));
+        return {
+          navigation: nav
+            ? {
+                responseStart: nav.responseStart,
+                domContentLoadedEventEnd: nav.domContentLoadedEventEnd,
+                loadEventEnd: nav.loadEventEnd,
+              }
+            : null,
+          resources,
+          lcpEntries: window.__perfLcpEntries || [],
+        };
+      });
+      const webVitals = summarizeWebVitals({ ...browserTimings, observerEntries });
       const traceTag = reducedMotion ? 'trace-reduced' : 'trace';
       const traceFile = path.join(outDir, `${traceTag}.json`);
       fs.writeFileSync(traceFile, JSON.stringify({ traceEvents }));
@@ -1203,11 +1237,14 @@ if (require.main === module) (async () => {
       const summaryFile = path.join(outDir, `${traceTag}-summary.json`);
       fs.writeFileSync(
         summaryFile,
-        JSON.stringify({ reducedMotion, summary, budget, observerEntries }, null, 2) + '\n',
+        JSON.stringify({ reducedMotion, summary, budget, webVitals, observerEntries }, null, 2) + '\n',
       );
       const breakdownText = budget.topBreakdown.map((b) => `${b.name}:${b.ms}ms`).join(',') || 'none';
       console.log(
         `PERF_TRACE reduced_motion=${reducedMotion} longest_ms=${budget.longestMs} trace_longest_ms=${budget.traceLongestMs} observer_longest_ms=${budget.observerLongestMs} worst=${budget.worstName} breakdown=${breakdownText} trace=${traceFile}`
+      );
+      console.log(
+        `PERF_VITALS reduced_motion=${reducedMotion} ttfb_ms=${webVitals.ttfb_ms} domContentLoaded_ms=${webVitals.domContentLoaded_ms} load_ms=${webVitals.load_ms} lcp_ms=${webVitals.lcp_ms} long_tasks=${webVitals.long_task_count} long_task_max_ms=${webVitals.long_task_max_ms} resources=${browserTimings.resources.length}`
       );
       if (!budget.passed && process.env.PERF_TRACE_NO_GATE !== '1') {
         console.error(
