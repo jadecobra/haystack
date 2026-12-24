@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { DataTable, DisclosureButton } from "./components";
+import { debtCaveat, debtFilterSummary, isFinancialsSector } from "@/lib/debtFilter";
 import {
   DEBT_CELL_INDEX,
   OE_YIELD_CELL_INDEX,
@@ -57,6 +58,31 @@ function renderScopeToggle(
   );
 }
 
+function replaceDebtQuery(debtNone: boolean) {
+  const url = new URL(window.location.href);
+  if (debtNone) url.searchParams.set("debt", "none");
+  else url.searchParams.delete("debt");
+  window.history.replaceState(window.history.state, "", url);
+}
+
+function renderDebtToggle(debtNone: boolean, onToggle: () => void, testId: string) {
+  return (
+    <button
+      type="button"
+      aria-pressed={debtNone}
+      data-testid={testId}
+      onClick={onToggle}
+      className={`text-xs rounded border px-2 py-0.5 ${
+        debtNone
+          ? "border-zinc-400 bg-zinc-800 text-zinc-100"
+          : "border-zinc-600 text-zinc-300 hover:text-zinc-100"
+      }`}
+    >
+      No debt
+    </button>
+  );
+}
+
 function renderOeYieldCell(row: SectorRow, text: string, testId: string) {
   return (
     <span key="oe-yield" data-testid={testId}>
@@ -72,13 +98,16 @@ export function SectorTable({
   data,
   open = true,
   onToggle,
+  initialDebtNone = false,
 }: {
   data: SectorTableData;
   open?: boolean;
   onToggle?: (id: string) => void;
+  initialDebtNone?: boolean;
 }) {
   const [sortKey, setSortKey] = useState<PeerSortKey>("oe_yield");
   const [userScope, setUserScope] = useState<SectorScope | null>(null);
+  const [debtNone, setDebtNone] = useState(initialDebtNone);
 
   const hasSp1500 = data.scopes.sp1500 !== undefined;
   const effectiveScope: SectorScope = hasSp1500 ? (userScope ?? data.defaultScope) : "sp500";
@@ -98,7 +127,16 @@ export function SectorTable({
   }
 
   const current = data.current;
-  const shown = sortPeerRows(group.rows, sortKey);
+  const isFinancials = isFinancialsSector(group.sector);
+  const effectiveDebtNone = debtNone && !isFinancials;
+  const debtSummary = debtFilterSummary(group.rows, effectiveDebtNone);
+  const shown = sortPeerRows(debtSummary.shown, sortKey);
+  const toggleDebt = () => {
+    const next = !debtNone;
+    setDebtNone(next);
+    if (data.kind === "slug") replaceDebtQuery(next);
+  };
+  const debtToggle = isFinancials ? null : renderDebtToggle(debtNone, toggleDebt, "sector-debt-toggle");
   const baseHeaders = SECTOR_TABLE_HEADERS.map((header) => {
     const key = header === "OE yield" ? "oe_yield" : header === "NI margin" ? "ni_margin" : null;
     if (!key) return header;
@@ -191,20 +229,38 @@ export function SectorTable({
             sectorTableHeading(data.kind, group, effectiveScope)
           )}
         </h3>
-        {open ? scopeToggle : null}
+        {open && (debtToggle || scopeToggle) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {debtToggle}
+            {scopeToggle}
+          </div>
+        ) : null}
       </div>
       {open ? (
         <>
           <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-note">
-            {sectorTableNote(group, data.priceAsOf)}
+            {effectiveDebtNone
+              ? `${shown.length} of ${group.rows.length} names${data.priceAsOf ? ` · daily snapshot, prices as of ${data.priceAsOf}` : " · daily snapshot"}`
+              : sectorTableNote(group, data.priceAsOf)}
             {widen ? <> · {widen}</> : null}
           </p>
+          {effectiveDebtNone ? (
+            <p className="text-sm text-zinc-500 mb-2" data-testid="sector-debt-caveat">
+              {debtCaveat(debtSummary.unknownExcluded)}
+            </p>
+          ) : null}
           {ownMissingNote ? (
             <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-own-missing">
               {ownMissingNote}
             </p>
           ) : null}
-          <DataTable headers={headers} rows={rows} />
+          {effectiveDebtNone && shown.length === 0 ? (
+            <p className="text-sm text-zinc-400" data-testid="sector-debt-empty">
+              No debt-free names in this group.
+            </p>
+          ) : (
+            <DataTable headers={headers} rows={rows} />
+          )}
         </>
       ) : null}
     </section>
@@ -216,11 +272,14 @@ const SECTOR_TOP_HEADERS = ["Sector", "Ticker", "Name", "OE yield"];
 export function SectorTopTable({
   data,
   initialScope = "sp500",
+  initialDebtNone = false,
 }: {
   data: SectorTopData | null;
   initialScope?: SectorScope;
+  initialDebtNone?: boolean;
 }) {
   const [userScope, setUserScope] = useState<SectorScope | null>(null);
+  const [debtNone, setDebtNone] = useState(initialDebtNone);
 
   if (!data) {
     return (
@@ -234,8 +293,17 @@ export function SectorTopTable({
 
   const hasSp1500 = data.scopes.sp1500 !== undefined;
   const effectiveScope: SectorScope = hasSp1500 ? (userScope ?? initialScope) : "sp500";
-  const entries = data.scopes[effectiveScope] ?? data.scopes.sp500;
+  const debtView = data.debtNoneScopes[effectiveScope] ?? data.debtNoneScopes.sp500;
+  const entries = debtNone
+    ? debtView.entries
+    : (data.scopes[effectiveScope] ?? data.scopes.sp500);
+  const toggleDebt = () => {
+    const next = !debtNone;
+    setDebtNone(next);
+    replaceDebtQuery(next);
+  };
   const scopeToggle = renderScopeToggle(hasSp1500, effectiveScope, setUserScope);
+  const debtToggle = renderDebtToggle(debtNone, toggleDebt, "sector-top-debt-toggle");
 
   const rows = entries.map(({ sector, href, top }) => ({
     kind: "data" as const,
@@ -273,13 +341,21 @@ export function SectorTopTable({
     <section className="mt-6 text-left" data-testid="sector-top-table">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
         <h2 className="text-base sm:text-lg text-zinc-300" data-testid="sector-top-heading">
-          {indexLabel(effectiveScope)} · 11 GICS sectors, by conservative OE yield
+          {indexLabel(effectiveScope)} · {entries.length} GICS sectors, by conservative OE yield
         </h2>
-        {scopeToggle}
+        <div className="flex flex-wrap items-center gap-2">
+          {debtToggle}
+          {scopeToggle}
+        </div>
       </div>
       <p className="text-sm text-zinc-500 mb-3" data-testid="sector-top-note">
-        {priceNote}
+        {debtNone ? `${debtView.debtFreeCount} of ${debtView.total} names · ${priceNote}` : priceNote}
       </p>
+      {debtNone ? (
+        <p className="text-sm text-zinc-500 mb-3" data-testid="sector-top-debt-caveat">
+          {debtCaveat(debtView.unknownExcluded)}
+        </p>
+      ) : null}
       <DataTable headers={SECTOR_TOP_HEADERS} rows={rows} />
     </section>
   );

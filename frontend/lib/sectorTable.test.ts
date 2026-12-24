@@ -391,6 +391,28 @@ describe("topByGicsSector (#211)", () => {
     assert.equal(utilsEntry.total, 0);
     assert.equal(utilsEntry.href, "/sector/utilities?index=sp1500");
   });
+
+  it("filters debt-free rows before picking the top name and excludes Financials when debtNone is true", () => {
+    const mixed: SectorRow[] = [
+      row("DEBT", 0.12, HW, IT, { debt_state: "positive", oe_yield_cons: 0.12 }),
+      row("UNKN", 0.11, HW, IT, { debt_state: "unknown", oe_yield_cons: 0.11 }),
+      row("ZERO", 0.04, HW, IT, { debt_state: "zero", oe_yield_cons: 0.04 }),
+      row("XOM", 0.08, "Oil", "Energy", { debt_state: "positive", oe_yield_cons: 0.08 }),
+      row("BANK", 0.05, "Banks", "Financials", { debt_state: "zero", oe_yield_cons: 0.05 }),
+    ];
+    const entries = topByGicsSector(mixed, "sp1500", GICS_SECTORS, { debtNone: true });
+    assert.equal(entries.length, GICS_SECTORS.length - 1);
+    assert.equal(entries.some((e) => e.sector === "Financials"), false);
+
+    const itEntry = entries.find((e) => e.sector === IT)!;
+    assert.equal(itEntry.top?.ticker, "ZERO");
+    assert.equal(itEntry.total, 1);
+    assert.equal(itEntry.href, "/sector/information-technology?index=sp1500&debt=none");
+
+    const energyEntry = entries.find((e) => e.sector === "Energy")!;
+    assert.equal(energyEntry.top, null);
+    assert.equal(energyEntry.total, 0);
+  });
 });
 
 describe("sectorTableData and sectorTopData (#175)", () => {

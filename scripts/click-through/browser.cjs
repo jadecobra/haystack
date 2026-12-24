@@ -769,6 +769,33 @@ async function runClickThrough(options = {}) {
         ]);
       }, { edgar: false, allowStaleSnapshot: true });
 
+      await record(width, 'sector-debt-filter', async () => {
+        const res = await page.goto(`${origin}/sector/information-technology?debt=none`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 30000,
+        });
+        if (res && res.status() >= 400) throw new Error(`page status ${res.status()}`);
+        await page.locator('[data-testid="sector-debt-toggle"]').waitFor({ timeout: 15000 });
+        await page.locator('[data-testid="sector-debt-caveat"]').waitFor({ timeout: 15000 });
+        const debtCells = page.locator('[data-testid="sector-de"]');
+        const debtCount = await debtCells.count();
+        if (debtCount < 1) throw new Error('expected at least 1 debt-free row on /sector/information-technology?debt=none');
+        const texts = await debtCells.allTextContents();
+        const nonZero = texts.filter((t) => t.trim() !== '0 (no debt)');
+        if (nonZero.length > 0) {
+          throw new Error(`expected all debt cells to read "0 (no debt)", got: ${nonZero.slice(0, 3).join(', ')}`);
+        }
+
+        const finRes = await page.goto(`${origin}/sector/financials`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 30000,
+        });
+        if (finRes && finRes.status() >= 400) throw new Error(`page status ${finRes.status()}`);
+        await page.locator('[data-testid="sector-table"]').waitFor({ timeout: 15000 });
+        const toggleCount = await page.locator('[data-testid="sector-debt-toggle"]').count();
+        if (toggleCount !== 0) throw new Error(`expected no debt toggle on /sector/financials, got ${toggleCount}`);
+      }, { edgar: false, allowStaleSnapshot: true });
+
       await record(width, 'backtest', async () => {
         const response = await page.goto(`${origin}/backtest`, { waitUntil: 'domcontentloaded', timeout: 30000 });
         if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
