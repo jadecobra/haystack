@@ -200,7 +200,7 @@ class PeerRow(pydantic.BaseModel):
 
 
 class Peers(pydantic.BaseModel):
-    # sub_industry / industry_group: S&P 500 by GICS (#42).
+    # gics / sub_industry / industry_group: S&P 1500 or S&P 500 by GICS (#42).
     # icb / icb_sector: US exchange-listed by FTSE Russell ICB (#89).
     # sic / sic3: SEC SIC fallback, 4-digit or widened 3-digit group (#54).
     basis: Literal["gics", "sub_industry", "industry_group", "icb", "icb_sector", "sic", "sic3"]

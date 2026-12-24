@@ -9,7 +9,7 @@ This file indexes committed data ownership and cross-component change impact.
 | `cik_predecessors.json` | Factory (hand-authored) | Manual edits with filing citations | `backend/app/edgar.py` |
 | `share_classes.json` | Factory (hand-authored) | Manual edits with ratio citations | `backend/app/share_classes.py` |
 | `share_class_counts.json` | Product (generated) | `longmuch share-classes-refresh` via `.github/workflows/screen-sp500.yml` | `backend/app/share_classes.py` |
-| `sp1500_map.json` | Product (generated) | `python -m app.sp1500_map` via `.github/workflows/sp500-map.yml` | `backend/app/sp1500_map.py`, `classification.py`, `screen.py` |
+| `sp1500_map.json` | Product (generated) | `python -m app.sp1500_map` via `.github/workflows/sp500-map.yml` | `backend/app/sp1500_map.py`, `classification.py`, `screen.py`, `sic_peers.py` |
 | `us_taxonomy.json` | Product (generated) | `python -m app.us_taxonomy` via `.github/workflows/us-taxonomy.yml` | `backend/app/us_taxonomy.py`, `classification.py`, `sic_peers.py` |
 | `sic_peers.json` | Product (generated) | `python -m app.sic_peers` via `sic-peers.yml` and `us-taxonomy.yml` | `backend/app/sic_peers.py`, `classification.py`, `screen.py` |
 | `peer_metrics.json` | Product (generated) | `python -m app.peer_metrics` via `.github/workflows/sic-peers.yml` | `backend/app/peer_metrics.py` |

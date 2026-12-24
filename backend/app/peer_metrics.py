@@ -1,9 +1,10 @@
 """Precomputed OE / payback / leverage rows for non-S&P peers (#56).
 
-S&P 500 names come from the daily screen snapshot at request time. Everyone
-else in a ``sic_peers`` list (ranked ICB -> SIC; S&P 1500 uses GICS) is built
-monthly into ``data/peer_metrics.json`` alongside ``sic_peers.json``. Analyze
-attaches rows with no SEC request.
+S&P 1500 names (or S&P 500 when the S&P 1500 snapshot is absent) come from
+the daily screen snapshot at request time. Everyone else in a ``sic_peers``
+list (ranked ICB -> SIC; S&P 1500 uses GICS) is built monthly into
+``data/peer_metrics.json`` alongside ``sic_peers.json``. Analyze attaches
+rows with no SEC request.
 """
 
 from __future__ import annotations
@@ -67,8 +68,8 @@ def targets(sic_data: dict[str, Any], sp500: Any) -> list[str]:
     """Primary tickers that need a peer_metrics row (non-S&P only).
 
     A company qualifies when it appears in any company's ``p`` peer list, or
-    has a ``p`` list itself and revenue >= ``sic_peers.MIN_REVENUE``. S&P 500
-    tickers are excluded (served from the screen snapshot).
+    has a ``p`` list itself and revenue >= ``sic_peers.MIN_REVENUE``. Screen
+    snapshot tickers (S&P 1500 when present, else S&P 500) are excluded.
     """
     sp500_set = {str(t).upper().strip() for t in sp500 if str(t).strip()}
     companies = sic_data.get("companies") or {}
@@ -480,7 +481,7 @@ def with_rows(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Build peer metrics for the SIC map already on disk. Prints the refresh report."""
+    """Build peer metrics for the peer map already on disk. Prints the refresh report."""
     import argparse
 
     ap = argparse.ArgumentParser()
