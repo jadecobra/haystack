@@ -19,6 +19,8 @@ This file indexes committed data ownership and cross-component change impact.
 
 Runtime caches live under gitignored `backend/.cache/`. Never treat `backend/.cache/` as committed source.
 
+Despite its legacy filename, `sic_peers.json` ranks peers in three tiers: S&P 1500 GICS (`gics`, widening from sub-industry to sector), NASDAQ ICB (`icb`, widening to `icb_sector`), and SEC SIC (`sic`, widening to `sic3`). `peer_metrics.json` holds comparison rows for non-S&P peers referenced by `sic_peers.json`.
+
 ## Change-impact index
 
 | If you change | Hits | Does not hit |

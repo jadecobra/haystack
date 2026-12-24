@@ -162,7 +162,7 @@ class Classification(pydantic.BaseModel):
 class Peer(pydantic.BaseModel):
     ticker: str
     name: str | None = None
-    # SEC SIC peers (#54) only: latest annual revenue (USD) and its year.
+    # Precomputed peers (#54): latest annual revenue (USD) and its year.
     revenue: float | None = None
     revenue_fy: int | None = None
     sic: int | None = None

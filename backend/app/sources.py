@@ -45,8 +45,8 @@ def _fixture_dgs30_meta(treasury: dict[int, float]) -> tuple[float | None, str |
 
 
 def _safe_peers(ticker: str) -> dict[str, Any] | None:
-    # Every ticker, S&P 500 included, gets SEC SIC peers from the precomputed
-    # map (no SEC request). GICS stays for the sector labels / sector tables.
+    # Every ticker, S&P 500 included, gets peers from the precomputed map
+    # ranked GICS (S&P 1500) -> NASDAQ ICB -> SEC SIC (no SEC request).
     # Comparison rows (#56): screen snapshot for S&P names, peer_metrics for
     # the rest; dash row when neither has the ticker. Never drop a row.
     try:
