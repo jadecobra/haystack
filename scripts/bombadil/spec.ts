@@ -268,6 +268,95 @@ export const screenPageShowsOeYieldRows = onRoute("/screen", () => {
   return !s.isWaiting && s.oeYieldRows >= 1;
 });
 
+const SCREEN_INDEX_IDS = ["sp500", "sp400", "sp600", "sp1500"] as const;
+
+const screenFilterState = extract((state) => {
+  const doc = state.document;
+  const win = state.window;
+  const loc = readLocation(win);
+  const params = new URLSearchParams(loc?.search ?? "");
+
+  const waitStatus = doc.querySelector('[data-testid="screen-wait-status"]');
+  const isWaiting = waitStatus !== null && isVisible(win, waitStatus);
+  const rowCount = Array.from(
+    doc.querySelectorAll('[data-testid="screen-oe-yield"]'),
+  ).filter((el) => isVisible(win, el)).length;
+
+  const toggle = doc.querySelector('[data-testid="screen-index-toggle"]');
+  let activeIndex: string | null = null;
+  if (toggle && isVisible(win, toggle)) {
+    for (const idx of SCREEN_INDEX_IDS) {
+      const btn = toggle.querySelector(`[data-testid="screen-index-${idx}"]`);
+      if (btn && btn.getAttribute("aria-pressed") === "true") {
+        activeIndex = idx;
+        break;
+      }
+    }
+  }
+
+  const hasIndexHeader = Array.from(doc.querySelectorAll("table thead th")).some(
+    (th) => isVisible(win, th) && (th.textContent ?? "").trim() === "Index",
+  );
+  const debtBtn = doc.querySelector('[data-testid="screen-debt-toggle"]');
+  const hasDebtToggle = debtBtn !== null && isVisible(win, debtBtn);
+  const debtPressed = debtBtn?.getAttribute("aria-pressed") === "true";
+
+  const sectorParam = params.get("sector") ?? "";
+  const sicParam = params.get("sic") ?? "";
+
+  return {
+    isWaiting,
+    activeIndex,
+    searchIndex: params.get("index"),
+    hasIndexHeader,
+    hasSicFilter: doc.querySelector('[data-testid="screen-sic-filter"]') !== null,
+    subFilterKey: `${sectorParam}|${sicParam}`,
+    hasDebtToggle,
+    debtPressed,
+    debtParam: params.get("debt") === "none",
+    rowCount,
+  };
+});
+
+export const screenIndexTabsSyncQueryAndColumn = onRoute("/screen", () => {
+  const s = screenFilterState.current;
+  if (s.isWaiting || s.activeIndex === null) return true;
+  const indexQueryOk =
+    s.activeIndex === "sp500" && !s.hasSicFilter
+      ? s.searchIndex === null || s.searchIndex === "sp500"
+      : s.searchIndex === s.activeIndex;
+  const indexColumnOk = s.hasIndexHeader === (s.activeIndex === "sp1500");
+  return indexQueryOk && indexColumnOk;
+});
+
+export const screenDebtToggleNeverIncreasesRows = always(() => {
+  if (currentPathname.current !== "/screen") return true;
+  const prev = screenFilterState.current;
+  if (prev.isWaiting || !prev.hasDebtToggle || prev.activeIndex === null) {
+    return true;
+  }
+  return next(() => {
+    if (currentPathname.current !== "/screen") return true;
+    const curr = screenFilterState.current;
+    if (curr.isWaiting || !curr.hasDebtToggle || curr.activeIndex === null) {
+      return true;
+    }
+    if (
+      curr.activeIndex !== prev.activeIndex ||
+      curr.subFilterKey !== prev.subFilterKey
+    ) {
+      return true;
+    }
+    if (!prev.debtPressed && curr.debtPressed) {
+      return curr.debtParam && curr.rowCount <= prev.rowCount;
+    }
+    if (prev.debtPressed && !curr.debtPressed) {
+      return !curr.debtParam && curr.rowCount >= prev.rowCount;
+    }
+    return true;
+  });
+});
+
 type SectorTopPair = {
   href: string;
   ticker: string;
@@ -624,27 +713,6 @@ const waitForSuspense = registerCustomAction(
   },
 );
 
-const isAnyRouteWaiting = () =>
-  screenState.current.isWaiting ||
-  sectorsPageState.current.isLoading ||
-  sectorDetailState.current.isLoading;
-
-const waitWhileLoading = actions(() =>
-  isAnyRouteWaiting() ? [waitForSuspense()] : [],
-);
-
-export const coverageActions = weighted([
-  [6, defaultActions.when(() => !isAnyRouteWaiting())],
-  [12, waitWhileLoading],
-  [18, backtestRouteClicks],
-  [14, sectorsRouteClicks],
-  [8, screenRouteClicks],
-  [4, docsAndLogoClicks],
-  [4, sectorGroupClicks],
-  [10, backtestYearActions],
-  [1, scroll.when(() => currentPathname.current === "/")],
-]);
-
 const isTickerLoading = extract((state) =>
   Array.from(
     state.document.querySelectorAll(
@@ -652,6 +720,134 @@ const isTickerLoading = extract((state) =>
     ),
   ).some((el) => isVisible(state.window, el)),
 );
+
+const isAnyRouteWaiting = () =>
+  screenState.current.isWaiting ||
+  sectorsPageState.current.isLoading ||
+  sectorDetailState.current.isLoading ||
+  isTickerLoading.current;
+
+const waitWhileLoading = actions(() =>
+  isAnyRouteWaiting() ? [waitForSuspense()] : [],
+);
+
+const screenFilterClicks = clicks.filter((action) => {
+  if (
+    typeof action !== "object" ||
+    action === null ||
+    !("Click" in action)
+  ) {
+    return false;
+  }
+  const fp = action.Click.fingerprint;
+  if (fp.tag.toLowerCase() !== "button" || !fp.testId) return false;
+  return (
+    fp.testId === "screen-index-sp500" ||
+    fp.testId === "screen-index-sp400" ||
+    fp.testId === "screen-index-sp600" ||
+    fp.testId === "screen-index-sp1500" ||
+    fp.testId === "screen-debt-toggle"
+  );
+});
+
+const tickerRouteClicks = clicks.filter((action) => {
+  if (
+    typeof action !== "object" ||
+    action === null ||
+    !("Click" in action)
+  ) {
+    return false;
+  }
+  const fp = action.Click.fingerprint;
+  if (fp.tag.toLowerCase() !== "a" || !fp.href) return false;
+  const pathname = hrefPathname(fp.href);
+  if (
+    !pathname ||
+    RESERVED_PATHS.has(pathname) ||
+    pathname.startsWith("/sector/")
+  ) {
+    return false;
+  }
+  const trimmed = pathname.replace(/^\/+/, "");
+  return !trimmed.includes("/") && normalizeTickerSegment(trimmed) !== null;
+});
+
+const clickPeerSort = registerCustomAction(
+  "clickPeerSort",
+  async (doc, win, label: string) => {
+    const peers = doc.querySelector('[data-testid="peers-section"]');
+    if (!peers) return;
+    const btn = Array.from(
+      peers.querySelectorAll("table thead th button"),
+    ).find((el) => (el.textContent ?? "").trim() === label) as
+      | HTMLButtonElement
+      | undefined;
+    if (!btn) return;
+    btn.scrollIntoView({ block: "center", inline: "center" });
+    btn.click();
+    await new Promise<void>((resolve) => win.setTimeout(resolve, 0));
+  },
+);
+
+const tickerControlClicks = clicks.filter((action) => {
+  if (
+    typeof action !== "object" ||
+    action === null ||
+    !("Click" in action)
+  ) {
+    return false;
+  }
+  const fp = action.Click.fingerprint;
+  if (fp.tag.toLowerCase() !== "button") return false;
+  return (
+    fp.testId === "sections-expand-all" ||
+    fp.testId === "sections-collapse-all" ||
+    fp.testId === "section-toggle"
+  );
+});
+
+const peerSortActions = actions(() => {
+  if (tickerSegment.current === null || isTickerLoading.current) return [];
+  const sortKey = tickerInteractiveState.current.peerSortKey;
+  if (sortKey === null) return [];
+  return sortKey === "oe_yield"
+    ? [clickPeerSort("NI margin")]
+    : [clickPeerSort("OE yield")];
+});
+
+const narrowViewportAction = actions(() => [
+  { SetViewport: { width: 390, height: 844 } },
+]);
+
+export const coverageActions = weighted([
+  [6, defaultActions.when(() => !isAnyRouteWaiting())],
+  [12, waitWhileLoading],
+  [18, backtestRouteClicks],
+  [14, sectorsRouteClicks],
+  [8, screenRouteClicks],
+  [8, screenFilterClicks.when(() => currentPathname.current === "/screen")],
+  [
+    6,
+    tickerRouteClicks.when(
+      () => currentPathname.current === "/screen" && !screenState.current.isWaiting,
+    ),
+  ],
+  [
+    30,
+    tickerControlClicks.when(
+      () =>
+        tickerSegment.current !== null &&
+        !isTickerLoading.current &&
+        hasMetricTable.current,
+    ),
+  ],
+  [16, peerSortActions],
+  [4, docsAndLogoClicks],
+  [4, sectorGroupClicks],
+  [10, backtestYearActions],
+  [2, narrowViewportAction],
+  [1, scroll.when(() => currentPathname.current === "/")],
+]);
 
 const hasErrorAlert = extract((state) =>
   Array.from(state.document.querySelectorAll('p[role="alert"]')).some(
@@ -725,4 +921,166 @@ export const invalidTickerShowsErrorNotTable = always(() => {
       ).within(5, "seconds"),
     ),
   );
+});
+
+const LOCKED_METRIC_COUNT = 40;
+
+function parseLeadingPercent(text: string): number | null {
+  const match = text.trim().match(/^(-?\d+(?:\.\d+)?)%/);
+  if (!match) return null;
+  const parsed = Number.parseFloat(match[1]);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isDescendingWithNullsLast(values: Array<number | null>): boolean {
+  let seenNull = false;
+  let prev: number | null = null;
+  for (const value of values) {
+    if (value === null) {
+      seenNull = true;
+      continue;
+    }
+    if (seenNull) return false;
+    if (prev !== null && value > prev) return false;
+    prev = value;
+  }
+  return true;
+}
+
+const clickedButtonTestId = extract((state) => {
+  const action = state.lastAction;
+  if (!action || typeof action !== "object" || !("Click" in action)) {
+    return null;
+  }
+  const fp = action.Click.fingerprint;
+  return fp.tag.toLowerCase() === "button" ? fp.testId : null;
+});
+
+const tickerInteractiveState = extract((state) => {
+  const doc = state.document;
+  const win = state.window;
+  const loc = readLocation(win);
+  const openParam = new URLSearchParams(loc?.search ?? "").get("open");
+
+  const metricTable = Array.from(doc.querySelectorAll("table")).find((table) => {
+    if (!isVisible(win, table)) return false;
+    const firstHeader = table.querySelector("thead th");
+    return (firstHeader?.textContent ?? "").trim() === "Metric";
+  });
+
+  const metricRowCount = metricTable
+    ? Array.from(metricTable.querySelectorAll("tbody tr")).filter(
+        (row) => isVisible(win, row) && row.querySelector("td") !== null,
+      ).length
+    : 0;
+
+  const toggles = Array.from(
+    doc.querySelectorAll('[data-testid="section-toggle"]'),
+  ).filter((el) => isVisible(win, el));
+  const allExpanded =
+    toggles.length > 0 &&
+    toggles.every((el) => el.getAttribute("aria-expanded") === "true");
+  const allCollapsed =
+    toggles.length > 0 &&
+    toggles.every((el) => el.getAttribute("aria-expanded") === "false");
+
+  const peersSection = doc.querySelector('[data-testid="peers-section"]');
+  let peerSortKey: "oe_yield" | "ni_margin" | null = null;
+  const peerOeYields: Array<number | null> = [];
+  const peerNiMargins: Array<number | null> = [];
+
+  if (peersSection && isVisible(win, peersSection)) {
+    const activeSortHeader = peersSection.querySelector(
+      'table thead th[aria-sort="descending"]',
+    );
+    const sortLabel = (activeSortHeader?.textContent ?? "").trim();
+    if (sortLabel === "OE yield") peerSortKey = "oe_yield";
+    else if (sortLabel === "NI margin") peerSortKey = "ni_margin";
+
+    const peerRows = Array.from(
+      peersSection.querySelectorAll('tbody tr[data-testid="peer-row"]'),
+    ).filter((row) => isVisible(win, row));
+    for (const row of peerRows) {
+      const cells = row.querySelectorAll("td");
+      const oeEl = row.querySelector('[data-testid="peer-oe-yield"]');
+      const oeText = oeEl ? (oeEl.textContent ?? "") : (cells[3]?.textContent ?? "");
+      const niText = cells[5]?.textContent ?? "";
+      peerOeYields.push(parseLeadingPercent(oeText));
+      peerNiMargins.push(parseLeadingPercent(niText));
+    }
+  }
+
+  return {
+    hasMetricTable: metricTable !== undefined,
+    metricRowCount,
+    openParam,
+    allExpanded,
+    allCollapsed,
+    peerSortKey,
+    peerOeYields,
+    peerNiMargins,
+  };
+});
+
+export const tickerExpandAllShows40MetricsAndSyncsQuery = always(() => {
+  const seg = tickerSegment.current;
+  if (seg === null || isTickerLoading.current) return true;
+  if (clickedButtonTestId.current !== "sections-expand-all") return true;
+  const expanded = () => {
+    const s = tickerInteractiveState.current;
+    return (
+      s.hasMetricTable &&
+      s.metricRowCount === LOCKED_METRIC_COUNT &&
+      s.openParam !== null &&
+      s.openParam.length > 0 &&
+      s.allExpanded
+    );
+  };
+  return now(expanded).or(
+    next(
+      eventually(
+        () =>
+          tickerSegment.current !== seg ||
+          isTickerLoading.current ||
+          navInterrupted.current ||
+          expanded(),
+      ).within(5, "seconds"),
+    ),
+  );
+});
+
+export const tickerCollapseAllClearsQuery = always(() => {
+  const seg = tickerSegment.current;
+  if (seg === null || isTickerLoading.current) return true;
+  if (clickedButtonTestId.current !== "sections-collapse-all") return true;
+  const collapsed = () => {
+    const s = tickerInteractiveState.current;
+    return (
+      s.hasMetricTable &&
+      s.metricRowCount === 0 &&
+      s.openParam === null &&
+      s.allCollapsed
+    );
+  };
+  return now(collapsed).or(
+    next(
+      eventually(
+        () =>
+          tickerSegment.current !== seg ||
+          isTickerLoading.current ||
+          navInterrupted.current ||
+          collapsed(),
+      ).within(5, "seconds"),
+    ),
+  );
+});
+
+export const tickerPeerRowsSortedMonotonically = always(() => {
+  if (tickerSegment.current === null || isTickerLoading.current) return true;
+  const s = tickerInteractiveState.current;
+  if (s.peerSortKey === null) return true;
+  const values =
+    s.peerSortKey === "oe_yield" ? s.peerOeYields : s.peerNiMargins;
+  if (values.length <= 1) return true;
+  return isDescendingWithNullsLast(values);
 });
