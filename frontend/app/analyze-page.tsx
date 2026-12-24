@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button, Card, DataTable, DisclosureButton, Input, PageShell, TextLink } from './components';
 import { paybackSentence } from '../lib/paybackCopy';
 import { buildTickerSummary } from '../lib/tickerSummary';
+import { debtCaveat, debtFilterSummary, isFinancialsSector } from '../lib/debtFilter';
 import {
   classificationLabel,
   classificationSchemeLabel,
@@ -147,6 +148,7 @@ export function AnalyzePage({
   const view: AnalyzeView<Analysis> = initialView ?? { kind: 'idle' };
 
   const [peerSort, setPeerSort] = useState<PeerSortKey>('oe_yield');
+  const [peersDebtNone, setPeersDebtNone] = useState(false);
   const [openSections, setOpenSections] = useState<ReadonlySet<string>>(() =>
     parseOpenSections(initialOpenSections, SECTION_IDS),
   );
@@ -234,6 +236,13 @@ export function AnalyzePage({
   const peersExtra = peersMore(peersBlock);
   const peersBlank = peersReason(peersBlock);
   const peersWidenLink = peersWiden(peersBlock);
+  const peerRows = peersBlock?.rows ?? [];
+  const isFinancialsTicker =
+    isFinancialsSector(ready?.classification?.sector) ||
+    peerRows.some((row) => row.current && isFinancialsSector(row.sector));
+  const showPeersDebtToggle = !isFinancialsTicker && peerRows.length > 0;
+  const effectivePeersDebtNone = peersDebtNone && showPeersDebtToggle;
+  const peerDebtSummary = debtFilterSummary(peerRows, effectivePeersDebtNone);
   const cardTicker =
     view.kind === 'waiting' ? view.ticker : ready ? ready.ticker : null;
 
@@ -374,17 +383,44 @@ export function AnalyzePage({
           />
           {peersTitle && peersBlock ? (
             <section className="mt-6" data-testid="peers-section">
-              <h3 className="text-base sm:text-lg text-zinc-300 mb-1">
-                <DisclosureButton
-                  sectionId={PEERS_SECTION}
-                  open={openSections.has(PEERS_SECTION)}
-                  onToggle={toggleSection}
-                >
-                  {peersTitle}
-                </DisclosureButton>
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <h3 className="text-base sm:text-lg text-zinc-300">
+                  <DisclosureButton
+                    sectionId={PEERS_SECTION}
+                    open={openSections.has(PEERS_SECTION)}
+                    onToggle={toggleSection}
+                  >
+                    {peersTitle}
+                  </DisclosureButton>
+                </h3>
+                {openSections.has(PEERS_SECTION) && showPeersDebtToggle ? (
+                  <button
+                    type="button"
+                    aria-pressed={effectivePeersDebtNone}
+                    data-testid="peers-debt-toggle"
+                    onClick={() => setPeersDebtNone((prev) => !prev)}
+                    className={`text-xs rounded border px-2 py-0.5 ${
+                      effectivePeersDebtNone
+                        ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                        : 'border-zinc-600 text-zinc-300 hover:text-zinc-100'
+                    }`}
+                  >
+                    No debt
+                  </button>
+                ) : null}
+              </div>
               {openSections.has(PEERS_SECTION) ? (
                 <>
+                  {effectivePeersDebtNone ? (
+                    <>
+                      <p className="text-sm text-zinc-500 mb-1" data-testid="peers-debt-count">
+                        {peerDebtSummary.shown.length} of {peerDebtSummary.total} names
+                      </p>
+                      <p className="text-sm text-zinc-500 mb-2" data-testid="peers-debt-caveat">
+                        {debtCaveat(peerDebtSummary.unknownExcluded)}
+                      </p>
+                    </>
+                  ) : null}
                   {peersSub || peersWidenLink ? (
                     <p className="text-sm text-zinc-500 mb-2" data-testid="peers-note">
                       {peersSub}
@@ -401,6 +437,11 @@ export function AnalyzePage({
                     </p>
                   ) : null}
                   {peersBlock.rows && peersBlock.rows.length > 0 ? (
+                    effectivePeersDebtNone && peerDebtSummary.shown.length === 0 ? (
+                      <p className="text-sm text-zinc-400" data-testid="peers-debt-empty">
+                        No debt-free peers in this table.
+                      </p>
+                    ) : (
                     <div className="max-h-[70vh] overflow-auto">
                       <table className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0">
                         <thead>
@@ -434,7 +475,7 @@ export function AnalyzePage({
                           </tr>
                         </thead>
                         <tbody>
-                          {sortPeerRows(peersBlock.rows, peerSort).map((row) => {
+                          {sortPeerRows(peerDebtSummary.shown, peerSort).map((row) => {
                             const isCurrent = row.current === true;
                             const isDash = Boolean(row.missing);
                             const cells = sectorCells(row);
@@ -535,6 +576,7 @@ export function AnalyzePage({
                         </tbody>
                       </table>
                     </div>
+                    )
                   ) : (
                     <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm sm:text-base">
                       {peersBlock.peers.map((peer) => (

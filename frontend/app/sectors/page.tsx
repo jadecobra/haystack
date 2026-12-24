@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { parseDebtNone } from "@/lib/debtFilter";
 import { indexLabel, parseSectorScope, sectorTopData, type SectorScope } from "@/lib/sectorTable";
 import { PageShell, TextLink } from "../components";
 import { SectorTopTable } from "../sector-table";
 import { loadScreenSnapshot } from "../utils/screen-snapshot";
 
-type SearchParams = { index?: string | string[] };
+type SearchParams = { index?: string | string[]; debt?: string | string[] };
 
 export const metadata: Metadata = {
   title: "Top by GICS sector · S&P owner-earnings yield - LongMuch",
@@ -13,10 +14,20 @@ export const metadata: Metadata = {
     "Top conservative owner-earnings yield name in each of the 11 GICS sectors from the daily screen snapshot.",
 };
 
-async function TopBySectorTable({ initialScope }: { initialScope: SectorScope }) {
+async function TopBySectorTable({
+  initialScope,
+  initialDebtNone,
+}: {
+  initialScope: SectorScope;
+  initialDebtNone: boolean;
+}) {
   const loaded = await loadScreenSnapshot();
   return (
-    <SectorTopTable data={loaded ? sectorTopData(loaded.snap) : null} initialScope={initialScope} />
+    <SectorTopTable
+      data={loaded ? sectorTopData(loaded.snap) : null}
+      initialScope={initialScope}
+      initialDebtNone={initialDebtNone}
+    />
   );
 }
 
@@ -27,7 +38,9 @@ export default async function SectorsPage({
 }) {
   const query = await searchParams;
   const rawIndex = Array.isArray(query.index) ? query.index[0] ?? null : query.index ?? null;
+  const rawDebt = Array.isArray(query.debt) ? query.debt[0] ?? null : query.debt ?? null;
   const initialScope = parseSectorScope(rawIndex) ?? "sp500";
+  const initialDebtNone = parseDebtNone(rawDebt);
   const screenHref = initialScope === "sp1500" ? "/screen?index=sp1500" : "/screen";
 
   return (
@@ -47,7 +60,7 @@ export default async function SectorsPage({
       <Suspense
         fallback={<p className="text-zinc-400" data-testid="sector-top-loading">Working…</p>}
       >
-        <TopBySectorTable initialScope={initialScope} />
+        <TopBySectorTable initialScope={initialScope} initialDebtNone={initialDebtNone} />
       </Suspense>
     </PageShell>
   );

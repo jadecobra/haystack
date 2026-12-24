@@ -92,8 +92,20 @@ function pageHtml(kind, fault) {
     </script>`;
   const sector = `
     <h1>Sector comparison</h1>
-    <a data-testid="sector-row-link" href="/AAPL">AAPL</a>
-    <a data-testid="sector-row-link" href="/MSFT">MSFT</a>`;
+    <section data-testid="sector-table">
+      <button type="button" data-testid="sector-debt-toggle" aria-pressed="true">No debt</button>
+      <p data-testid="sector-debt-caveat">debt-free per reported XBRL; 0 unknown excluded; financials excluded</p>
+      <a data-testid="sector-row-link" href="/AAPL">AAPL</a>
+      <span data-testid="sector-de">0 (no debt)</span>
+      <a data-testid="sector-row-link" href="/MSFT">MSFT</a>
+      <span data-testid="sector-de">0 (no debt)</span>
+    </section>`;
+  const sectorFinancials = `
+    <h1>Sector comparison</h1>
+    <section data-testid="sector-table">
+      <a data-testid="sector-row-link" href="/JPM">JPM</a>
+      <span data-testid="sector-de">—</span>
+    </section>`;
   const screenAlert =
     fault === 'stale-snapshot-aged'
       ? '<p role="alert">Stale snapshot.</p>'
@@ -161,6 +173,7 @@ function pageHtml(kind, fault) {
   else if (kind === 'metrics') body = `${logo}${form}${metricsHtml(fault)}${nav}`;
   else if (kind === 'invalid') body = `${logo}${form}${invalid}${nav}`;
   else if (kind === 'sector') body = `${sector}${nav}`;
+  else if (kind === 'sector-financials') body = `${sectorFinancials}${nav}`;
   else if (kind === 'sector-missing') {
     body = `<h1>Sector comparison</h1><p role="alert" data-testid="sector-table-missing">No S&P 500 sector or sub-industry matches this page.</p>${nav}`;
   } else if (kind === 'screen') body = `${screen}${nav}`;
@@ -225,6 +238,8 @@ function install(fault, state) {
       else if (pathname === '/ZZZZQ') kind = 'invalid';
       else if (pathname === '/sector/communication-services' && fault === 'broken-nav-sector-alert') {
         kind = 'sector-missing';
+      } else if (pathname === '/sector/financials') {
+        kind = fault === 'broken-link' ? 'missing' : 'sector-financials';
       } else if (pathname.startsWith('/sector/')) kind = fault === 'broken-link' ? 'missing' : 'sector';
       else if (pathname === '/screen') kind = 'screen';
       else if (pathname === '/sectors') kind = 'sectors';

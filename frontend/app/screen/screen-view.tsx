@@ -4,6 +4,7 @@ import { Card, DataTable, PageShell, TextLink } from "../components";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
+import { debtCaveat, debtFilterSummary, isFinancialsSector, parseDebtNone } from "@/lib/debtFilter";
 import { formatBuiltLabel } from "@/lib/formatBuilt";
 import { parseSicQuery } from "@/lib/screenSic";
 import { indexLabel, parseScreenIndex, type ScreenIndex } from "@/lib/sectorTable";
@@ -42,7 +43,7 @@ export type ScreenViewProps =
 export function ScreenView(props: ScreenViewProps) {
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const debtNone = searchParams.get("debt") === "none";
+  const debtNone = parseDebtNone(searchParams.get("debt"));
   const sectorFilter = searchParams.get("sector");
   const sicFilter = parseSicQuery(searchParams.get("sic"));
   const rawIndex = searchParams.get("index");
@@ -66,12 +67,12 @@ export function ScreenView(props: ScreenViewProps) {
 
   const sicName = sicFilter == null ? null : (data?.sicNames[String(sicFilter)] ?? null);
   const pricedRows = data ? tierRows(data, activeIndex) : [];
-  const shownRows = pricedRows
-    .filter((row) => !debtNone || row.debt_state === "zero")
+  const debtSummary = debtFilterSummary(pricedRows, debtNone);
+  const shownRows = debtSummary.shown
     .filter((row) => !sectorFilter || row.sector === sectorFilter)
     .filter((row) => sicFilter == null || row.sic === sicFilter);
   const filtered = debtNone || Boolean(sectorFilter) || sicFilter != null;
-  const unknownExcluded = pricedRows.filter((row) => row.debt_state === "unknown").length;
+  const unknownExcluded = debtSummary.unknownExcluded;
   const unranked = tier?.unranked ?? [];
 
   const replaceQuery = (params: URLSearchParams) => {
@@ -236,7 +237,7 @@ export function ScreenView(props: ScreenViewProps) {
                   className="text-sm text-zinc-500 mt-2"
                   data-testid="screen-debt-caveat"
                 >
-                  debt-free per reported XBRL; {unknownExcluded} unknown excluded; financials excluded
+                  {debtCaveat(unknownExcluded)}
                 </p>
               ) : null}
             </div>
@@ -247,7 +248,7 @@ export function ScreenView(props: ScreenViewProps) {
               data-testid="screen-sector-filter"
             >
               Sector: {sectorFilter} · <TextLink href="/screen">clear</TextLink>
-              {sectorFilter === "Financials"
+              {isFinancialsSector(sectorFilter)
                 ? " · Owner earnings fit banks and insurers poorly; Financials are left out of the No debt view."
                 : ""}
             </p>

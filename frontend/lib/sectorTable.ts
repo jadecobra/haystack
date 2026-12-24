@@ -1,5 +1,7 @@
 /** Sector comparison table (#43): pure helpers over the daily screen snapshot. */
 
+import { debtFilterSummary, isDebtFree, isFinancialsSector } from "./debtFilter.ts";
+
 export const SECTOR_TABLE_CAP = 40;
 
 export type IndexId = "sp500" | "sp400" | "sp600";
@@ -430,11 +432,21 @@ export function topByGicsSector(
   rows: SectorRow[],
   scope: SectorScope = "sp500",
   sectors: readonly string[] = GICS_SECTORS,
+  options: { debtNone?: boolean } = {},
 ): SectorTopEntry[] {
-  return sectors.map((sector) => {
-    const group = groupRows(rows, "sector", sector, 1);
+  const debtNone = options.debtNone === true;
+  const activeSectors = debtNone
+    ? sectors.filter((sector) => !isFinancialsSector(sector))
+    : sectors;
+  const pool = debtNone ? rows.filter(isDebtFree) : rows;
+  return activeSectors.map((sector) => {
+    const group = groupRows(pool, "sector", sector, 1);
     const baseHref = sectorHref(sector);
-    const href = scope === "sp1500" ? `${baseHref}?index=sp1500` : baseHref;
+    const params = new URLSearchParams();
+    if (scope === "sp1500") params.set("index", "sp1500");
+    if (debtNone) params.set("debt", "none");
+    const query = params.toString();
+    const href = query ? `${baseHref}?${query}` : baseHref;
     return {
       sector,
       href,
@@ -713,10 +725,18 @@ export function sectorTableData(
   };
 }
 
+export type SectorTopDebtView = {
+  entries: SectorTopEntry[];
+  total: number;
+  debtFreeCount: number;
+  unknownExcluded: number;
+};
+
 /** Top name per GICS sector for each peer universe in the snapshot (/sectors). */
 export type SectorTopData = {
   priceAsOf: string | null;
   scopes: ScopeViews<SectorTopEntry[]>;
+  debtNoneScopes: ScopeViews<SectorTopDebtView>;
 };
 
 export function sectorTopData(snap: SectorSnapshot): SectorTopData {
@@ -725,5 +745,17 @@ export function sectorTopData(snap: SectorSnapshot): SectorTopData {
     scopes: viewsByScope(snap, (scope) =>
       topByGicsSector(sliceSnapshotByIndex(snap, scope).rows, scope),
     ),
+    debtNoneScopes: viewsByScope(snap, (scope) => {
+      const scopeRows = sliceSnapshotByIndex(snap, scope).rows;
+      const summary = debtFilterSummary(scopeRows, true);
+      const entries = topByGicsSector(scopeRows, scope, GICS_SECTORS, { debtNone: true });
+      const debtFreeCount = entries.reduce((sum, entry) => sum + entry.total, 0);
+      return {
+        entries,
+        total: summary.total,
+        debtFreeCount,
+        unknownExcluded: summary.unknownExcluded,
+      };
+    }),
   };
 }
