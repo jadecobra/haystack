@@ -1,4 +1,4 @@
-"""SEC SIC peers for non-S&P tickers (#54)."""
+"""Precomputed peers (GICS -> ICB -> SIC) (#54, #89)."""
 
 import unittest
 from typing import Any
