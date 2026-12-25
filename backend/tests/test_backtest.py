@@ -510,3 +510,18 @@ def test_backtest_snapshot_matches_frontend_copy() -> None:
     assert _RESULTS_PATH.is_file(), f"missing backend snapshot: {_RESULTS_PATH}"
     assert _FRONTEND_RESULTS_PATH.is_file(), msg
     assert _RESULTS_PATH.read_bytes() == _FRONTEND_RESULTS_PATH.read_bytes(), msg
+
+
+def test_daily_basket_nav_holds_unfilled_weight_in_cash() -> None:
+    """A basket with weights summing to 1/2 earns half the stock return; the rest is cash."""
+    d0, d1 = date(2020, 4, 1), date(2021, 4, 1)
+    hist = backtest.PriceHistory(
+        ticker="AAA",
+        dates=[d0, d1],
+        closes={d0: 100.0, d1: 120.0},
+        adjcloses={d0: 100.0, d1: 120.0},
+        splits=[],
+    )
+    nav, ret = backtest._daily_basket_nav({"AAA": 0.5}, {"AAA": hist}, [d1], d0, d1, 1.0)
+    assert math.isclose(ret, 0.1, rel_tol=1e-12)
+    assert math.isclose(nav[-1], 1.1, rel_tol=1e-12)

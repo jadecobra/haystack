@@ -139,7 +139,40 @@ function GrowthChart({ series }: { series: BacktestSeriesPoint[] }) {
   );
 }
 
-export function BacktestView({ snapshot }: { snapshot: BacktestSnapshot }) {
+export function BacktestView({
+  snapshot: allSnapshot,
+  noDebtSnapshot,
+}: {
+  snapshot: BacktestSnapshot;
+  noDebtSnapshot?: BacktestSnapshot;
+}) {
+  const [noDebt, setNoDebt] = useState(false);
+  const snapshot = noDebt && noDebtSnapshot ? noDebtSnapshot : allSnapshot;
+  return (
+    <div className="space-y-6">
+      {noDebtSnapshot && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            data-testid="backtest-no-debt"
+            checked={noDebt}
+            onChange={(event) => setNoDebt(event.target.checked)}
+          />
+          <span>No debt (zero-debt names only, Financials excluded)</span>
+        </label>
+      )}
+      {noDebt && noDebtSnapshot && (
+        <p data-testid="backtest-no-debt-note" className="text-sm text-muted">
+          Each pick is 1/11 of the portfolio. Sectors with no zero-debt name stay in cash at 0%,
+          so the portfolio is often only partly invested.
+        </p>
+      )}
+      <BacktestBody key={noDebt ? "no-debt" : "all"} snapshot={snapshot} />
+    </div>
+  );
+}
+
+function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
   const years = selectableBacktestYears(snapshot);
   const defaultStart = years[0];
   const defaultEnd = years[years.length - 1];
