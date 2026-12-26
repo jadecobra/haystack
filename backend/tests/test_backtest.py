@@ -366,6 +366,13 @@ def test_committed_results_file_contract() -> None:
     assert data["hold_years"] >= 10
     assert data["picks_log"]
     assert data["caveats"]
+    assert "no_debt" in data
+    for field in ("sector", "industry_group"):
+        assert field in data["no_debt"]
+        nd = data["no_debt"][field]
+        assert nd["hold_years"] >= 10
+        assert nd["yearly"]
+        assert all("cash_weight" in row for row in nd["yearly"])
     assert timedelta(days=1).days == 1
 
 
@@ -525,3 +532,25 @@ def test_daily_basket_nav_holds_unfilled_weight_in_cash() -> None:
     nav, ret = backtest._daily_basket_nav({"AAA": 0.5}, {"AAA": hist}, [d1], d0, d1, 1.0)
     assert math.isclose(ret, 0.1, rel_tol=1e-12)
     assert math.isclose(nav[-1], 1.1, rel_tol=1e-12)
+
+
+def test_no_debt_filter_picks_only_zero_debt_and_skips_financials() -> None:
+    """With no_debt_only, picks have debt_state zero and financials never compete."""
+    def ev(t: str, grp: str, y: float, debt: str, fin: bool = False) -> backtest.TickerEval:
+        return backtest.TickerEval(t, grp, grp, y, 10.0, [], debt_state=debt, financial=fin)
+
+    eligible = [
+        ev("HIGH", "Energy", 0.12, "positive"),
+        ev("ZERO", "Energy", 0.05, "zero"),
+        ev("BANK", "Financials", 0.20, "zero", fin=True),
+        ev("LEV", "Utilities", 0.09, "positive"),
+    ]
+    picks, skipped, weights = backtest.select_group_picks(
+        eligible,
+        group_field="sector",
+        all_groups=["Energy", "Financials", "Utilities"],
+        no_debt_only=True,
+    )
+    assert {g: p.ticker for g, p in picks.items()} == {"Energy": "ZERO"}
+    assert skipped == ["Financials", "Utilities"]
+    assert weights == {"ZERO": 1.0 / 3}
