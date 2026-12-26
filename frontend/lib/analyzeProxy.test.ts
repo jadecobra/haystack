@@ -45,7 +45,7 @@ describe("fetchAnalyzeWithRetry (#127)", () => {
     const result = await fetchAnalyzeWithRetry("http://example.invalid/analyze/AAPL", {
       fetchFn,
       timeoutMs: 25,
-      maxAttempts: MAX_UPSTREAM_ATTEMPTS,
+      maxAttempts: 2,
     });
 
     assert.equal(attempts, 2);
@@ -56,7 +56,7 @@ describe("fetchAnalyzeWithRetry (#127)", () => {
     }
   });
 
-  it("returns timeout after two upstream timeouts in a row", async () => {
+  it("does not retry a timeout by default (#402)", async () => {
     const calls: number[] = [];
     const result = await fetchAnalyzeWithRetry("http://example.invalid/analyze/AAPL", {
       fetchFn: hangingFetch(calls),
@@ -64,7 +64,7 @@ describe("fetchAnalyzeWithRetry (#127)", () => {
       maxAttempts: MAX_UPSTREAM_ATTEMPTS,
     });
 
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
     assert.deepEqual(result, { kind: "timeout" });
   });
 
@@ -113,7 +113,7 @@ describe("fetchAnalyzeWithRetry (#127)", () => {
 });
 
 describe("client timeout and retry coordination (#127)", () => {
-  it("gives the route enough time for two upstream attempts", () => {
+  it("gives the route enough time for the upstream attempts", () => {
     assert.ok(
       ANALYZE_TIMEOUT_MS > UPSTREAM_TIMEOUT_MS * MAX_UPSTREAM_ATTEMPTS,
       `Expected ANALYZE_TIMEOUT_MS (${ANALYZE_TIMEOUT_MS}) > ${UPSTREAM_TIMEOUT_MS * MAX_UPSTREAM_ATTEMPTS}`,
