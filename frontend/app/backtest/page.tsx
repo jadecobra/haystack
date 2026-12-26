@@ -10,35 +10,48 @@ export const metadata: Metadata = {
     "Precomputed annual backtest showing growth of $1 for top-ranked GICS sector owner-earnings yield picks, SPY, and the all-eligible equal-weight baseline.",
 };
 
-const snapshot: BacktestSnapshot = {
-  schema_version: rawBacktest.schema_version,
-  generated_at: rawBacktest.generated_at,
-  universe: rawBacktest.universe,
-  universe_count: rawBacktest.universe_count,
-  first_rebalance_date: rawBacktest.first_rebalance_date,
-  last_rebalance_date: rawBacktest.last_rebalance_date,
-  hold_years: rawBacktest.hold_years,
-  excluded_years: rawBacktest.excluded_years.map((item) => ({
-    year: item.year,
-    start_date: item.start_date,
-    end_date: item.end_date,
-    reason: item.reason,
-  })),
-  portfolio_cagr: rawBacktest.portfolio_cagr,
-  spy_cagr: rawBacktest.spy_cagr,
-  baseline_cagr: rawBacktest.baseline_cagr,
-  max_drawdown: rawBacktest.max_drawdown,
-  yearly: rawBacktest.yearly.map((row) => ({
-    year: row.year,
-    start_date: row.start_date,
-    end_date: row.end_date,
-    portfolio_return: row.portfolio_return,
-    spy_return: row.spy_return,
-    baseline_return: row.baseline_return,
-    beat_spy: row.beat_spy,
-  })),
-  caveats: rawBacktest.caveats,
+type RawRun = Omit<BacktestSnapshot, "caveats" | "schema_version" | "generated_at" | "universe" | "universe_count"> & {
+  yearly: Array<BacktestSnapshot["yearly"][number] & Record<string, unknown>>;
 };
+type RawBacktest = typeof rawBacktest & { no_debt?: { sector?: RawRun } };
+
+const raw: RawBacktest = rawBacktest;
+
+function toSnapshot(run: RawRun): BacktestSnapshot {
+  return {
+    schema_version: raw.schema_version,
+    generated_at: raw.generated_at,
+    universe: raw.universe,
+    universe_count: raw.universe_count,
+    first_rebalance_date: run.first_rebalance_date,
+    last_rebalance_date: run.last_rebalance_date,
+    hold_years: run.hold_years,
+    excluded_years: run.excluded_years.map((item) => ({
+      year: item.year,
+      start_date: item.start_date,
+      end_date: item.end_date,
+      reason: item.reason,
+    })),
+    portfolio_cagr: run.portfolio_cagr,
+    spy_cagr: run.spy_cagr,
+    baseline_cagr: run.baseline_cagr,
+    max_drawdown: run.max_drawdown,
+    yearly: run.yearly.map((row) => ({
+      year: row.year,
+      start_date: row.start_date,
+      end_date: row.end_date,
+      portfolio_return: row.portfolio_return,
+      spy_return: row.spy_return,
+      baseline_return: row.baseline_return,
+      beat_spy: row.beat_spy,
+    })),
+    caveats: raw.caveats,
+  };
+}
+
+const snapshot = toSnapshot(raw as unknown as RawRun);
+const noDebtRun = raw.no_debt?.sector;
+const noDebtSnapshot = noDebtRun ? toSnapshot(noDebtRun) : undefined;
 
 export default function BacktestPage() {
   return (
@@ -57,7 +70,7 @@ export default function BacktestPage() {
         Precomputed April-rebalance growth of $1 for top GICS sector owner-earnings yield picks,
         SPY, and the all-eligible equal-weight baseline.
       </p>
-      <BacktestView snapshot={snapshot} />
+      <BacktestView snapshot={snapshot} noDebtSnapshot={noDebtSnapshot} />
     </PageShell>
   );
 }

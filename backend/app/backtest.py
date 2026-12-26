@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -182,6 +183,8 @@ class TickerEval:
     oe_yield_cons: float
     price_on_d: float
     filing_dates_used: list[str]
+    debt_state: str = "unknown"
+    financial: bool = False
 
 
 def _yahoo_symbol(symbol: str) -> str:
@@ -411,6 +414,8 @@ def evaluate_ticker_at_date(
         oe_yield_cons=float(oe_yield_cons),
         price_on_d=price,
         filing_dates_used=_filing_dates_for_window(filtered, window),
+        debt_state=debt_state,
+        financial=financial,
     )
 
 
@@ -489,8 +494,15 @@ def select_group_picks(
     *,
     group_field: Literal["sector", "industry_group"],
     all_groups: list[str],
+    no_debt_only: bool = False,
 ) -> tuple[dict[str, TickerEval], list[str], dict[str, float]]:
-    """Pick top conservative OE yield per group; skip empty groups; weights sum to 1."""
+    """Pick top conservative OE yield per group; skip empty groups; weights sum to 1.
+
+    With no_debt_only, only non-financial names with debt_state "zero" compete.
+    Each pick then weighs 1/len(all_groups) and the unfilled slots stay in cash.
+    """
+    if no_debt_only:
+        eligible = [ev for ev in eligible if ev.debt_state == "zero" and not ev.financial]
     by_group: dict[str, list[TickerEval]] = {}
     for ev in eligible:
         key = getattr(ev, group_field)
@@ -508,7 +520,7 @@ def select_group_picks(
 
     if not picks:
         return {}, skipped, {}
-    w = 1.0 / len(picks)
+    w = 1.0 / (len(all_groups) if no_debt_only else len(picks))
     weights = {ev.ticker: w for ev in picks.values()}
     return picks, skipped, weights
 
@@ -532,10 +544,13 @@ def _daily_basket_nav(
     start_prices = {t: _require_adjclose(histories[t], d_start) for t in weights}
     end_prices = {t: _require_adjclose(histories[t], d_end) for t in weights}
     last_prices = dict(start_prices)
+    cash = 1.0 - sum(weights.values())
+    if abs(cash) < 1e-12:
+        cash = 0.0
 
     daily_nav: list[float] = []
     for d in hold_dates:
-        port_rel = 0.0
+        port_rel = cash
         for t, w in weights.items():
             px = histories[t].adjcloses.get(d)
             if px is not None and px > 0:
@@ -554,6 +569,7 @@ def simulate_backtest(
     price_histories: dict[str, PriceHistory],
     group_field: Literal["sector", "industry_group"],
     all_groups: list[str],
+    no_debt_only: bool = False,
 ) -> dict[str, Any]:
     """Run the annual April-1 backtest simulation from precomputed evaluations."""
     if len(rebalance_dates) < 2:
@@ -578,10 +594,13 @@ def simulate_backtest(
 
     for d_start, d_end in itertools.pairwise(rebalance_dates):
         eligible = evals_by_date.get(d_start, [])
+        if no_debt_only:
+            eligible = [ev for ev in eligible if ev.debt_state == "zero" and not ev.financial]
         picks, skipped, port_weights = select_group_picks(
-            eligible, group_field=group_field, all_groups=all_groups
+            eligible, group_field=group_field, all_groups=all_groups, no_debt_only=no_debt_only
         )
-        if not meets_group_coverage(len(picks), len(all_groups)):
+        covered = len(picks) >= 1 if no_debt_only else meets_group_coverage(len(picks), len(all_groups))
+        if not covered:
             excluded_years.append(
                 {
                     "year": d_start.year,
@@ -650,6 +669,11 @@ def simulate_backtest(
                 "beat_spy": p_ret > s_ret,
                 "eligible_count": len(eligible),
                 "picks_count": len(picks),
+                **(
+                    {"cash_weight": round(1.0 - sum(port_weights.values()), 6)}
+                    if no_debt_only
+                    else {}
+                ),
                 "skipped_groups": skipped,
             }
         )
@@ -829,6 +853,34 @@ def run_backtest(*, limit: int | None = None, output_path: Path | None = None) -
         all_groups=all_industry_groups,
     )
 
+    for d in rebalance_dates:
+        evs = evals_by_date[d]
+        states = Counter(ev.debt_state for ev in evs)
+        zero_sectors = len({ev.sector for ev in evs if ev.debt_state == "zero" and not ev.financial})
+        print(
+            f"no_debt diag {d.isoformat()}: evals={len(evs)} states={dict(states)} "
+            f"sectors_with_zero_debt={zero_sectors}/{len(all_sectors)}",
+            file=sys.stderr,
+        )
+
+    no_debt: dict[str, Any] = {}
+    no_debt_specs: tuple[tuple[Literal["sector", "industry_group"], list[str]], ...] = (
+        ("sector", all_sectors),
+        ("industry_group", all_industry_groups),
+    )
+    for field, groups in no_debt_specs:
+        try:
+            no_debt[field] = simulate_backtest(
+                evals_by_date=evals_by_date,
+                rebalance_dates=rebalance_dates,
+                price_histories=price_histories,
+                group_field=field,
+                all_groups=groups,
+                no_debt_only=True,
+            )
+        except RuntimeError as exc:
+            print(f"no_debt {field}: omitted ({exc})", file=sys.stderr)
+
     for run_name, run_res in (("sector", sector_res), ("industry_group", ind_res)):
         if run_res["hold_years"] < MIN_HOLD_YEARS:
             raise RuntimeError(
@@ -843,6 +895,7 @@ def run_backtest(*, limit: int | None = None, output_path: Path | None = None) -
         "universe_count": len(tickers),
         **sector_res,
         "industry_group": ind_res,
+        **({"no_debt": no_debt} if no_debt else {}),
         "caveats": _build_caveats(sector_res["excluded_years"], ind_res["excluded_years"]),
     }
 
