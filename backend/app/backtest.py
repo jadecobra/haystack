@@ -864,7 +864,11 @@ def run_backtest(*, limit: int | None = None, output_path: Path | None = None) -
         )
 
     no_debt: dict[str, Any] = {}
-    for field, groups in (("sector", all_sectors), ("industry_group", all_industry_groups)):
+    no_debt_specs: tuple[tuple[Literal["sector", "industry_group"], list[str]], ...] = (
+        ("sector", all_sectors),
+        ("industry_group", all_industry_groups),
+    )
+    for field, groups in no_debt_specs:
         try:
             no_debt[field] = simulate_backtest(
                 evals_by_date=evals_by_date,
