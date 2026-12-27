@@ -12,6 +12,7 @@ import fastapi.concurrency
 import fastapi.middleware.cors
 import pydantic
 
+from app.edgar import CompanyfactsBusy
 from app.metrics import (
     LOCKED_LABELS,
     SCHEMA_VERSION,
@@ -334,6 +335,12 @@ async def analyze_ticker(
             ticker,
             include_timings=include_timings,
         )
+    except CompanyfactsBusy as exc:
+        raise fastapi.HTTPException(
+            status_code=503,
+            detail="busy loading SEC data, retry shortly",
+            headers={"Retry-After": "2"},
+        ) from exc
     except ValueError as exc:
         raise fastapi.HTTPException(status_code=400, detail=str(exc)) from exc
     if len(payload["rows"]) != len(LOCKED_LABELS):

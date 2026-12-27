@@ -98,7 +98,7 @@ def _fetch_edgar_facts(
             ticker,
             meta=facts_meta,
         )
-    except ValueError:
+    except (ValueError, edgar.CompanyfactsBusy):
         raise
     except Exception as exc:
         raise ValueError(f"edgar fetch failed for {ticker}: {exc}") from exc

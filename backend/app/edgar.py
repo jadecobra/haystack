@@ -64,6 +64,29 @@ _MEM_CACHE_BYTES_ENV = "HAYSTACK_COMPANYFACTS_CACHE_MAX_BYTES"
 _MEM_CACHE_DEFAULT_HEAP_BYTES = 96 * 1024 * 1024
 
 
+# Measured on a 10.4 MB companyfacts file: parsing added 62 MB RSS while the
+# getsizeof walk reported 40 MB (#402).
+_PAYLOAD_RSS_FACTOR = 1.5
+
+_MAX_LOADS_ENV = "HAYSTACK_COMPANYFACTS_MAX_LOADS"
+_LOAD_WAIT_ENV = "HAYSTACK_COMPANYFACTS_LOAD_WAIT_S"
+_DEFAULT_MAX_LOADS = 2
+_DEFAULT_LOAD_WAIT_S = 15.0
+
+
+class CompanyfactsBusy(RuntimeError):
+    """No load slot freed within the wait limit; the caller should retry later."""
+
+
+_load_slots = threading.BoundedSemaphore(
+    int(os.environ.get(_MAX_LOADS_ENV) or _DEFAULT_MAX_LOADS)
+)
+
+
+def _load_wait_s() -> float:
+    return float(os.environ.get(_LOAD_WAIT_ENV) or _DEFAULT_LOAD_WAIT_S)
+
+
 def _parse_mem_cache_max_bytes(raw: str | None) -> int:
     if raw is None or not raw.strip():
         return _MEM_CACHE_DEFAULT_HEAP_BYTES
@@ -102,7 +125,7 @@ def _estimate_payload_bytes(payload: Any) -> int:
                 stack.extend(obj)
         else:
             total += sys.getsizeof(obj)
-    return total
+    return int(total * _PAYLOAD_RSS_FACTOR)
 
 
 class _MemCacheEntry(NamedTuple):
@@ -430,13 +453,18 @@ def fetch_companyfacts(
         return payload
 
     try:
-        disk = _read_disk_cache(key)
-        if disk is not None:
-            payload, source = disk, "disk"
-        else:
-            payload = _fetch_companyfacts_uncached(key)
-            _write_disk_cache(key, payload)
-            source = "network"
+        if not _load_slots.acquire(timeout=_load_wait_s()):
+            raise CompanyfactsBusy(f"companyfacts load slots busy for {key}")
+        try:
+            disk = _read_disk_cache(key)
+            if disk is not None:
+                payload, source = disk, "disk"
+            else:
+                payload = _fetch_companyfacts_uncached(key)
+                _write_disk_cache(key, payload)
+                source = "network"
+        finally:
+            _load_slots.release()
         cache = _mem_cache
         budget = cache.max_bytes
         size_bytes = cache.measure(payload) if budget > 0 else 0

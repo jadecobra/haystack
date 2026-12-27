@@ -1,5 +1,6 @@
-export const UPSTREAM_TIMEOUT_MS = 20_000;
-export const MAX_UPSTREAM_ATTEMPTS = 2;
+// An abort does not stop the backend load, so a retry only adds load (#402).
+export const UPSTREAM_TIMEOUT_MS = 40_000;
+export const MAX_UPSTREAM_ATTEMPTS = 1;
 
 export type AnalyzeProxyResult =
   | { kind: "upstream"; status: number; body: string; contentType: string }
