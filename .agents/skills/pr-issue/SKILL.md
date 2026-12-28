@@ -7,7 +7,7 @@ description: "Create and edit haystack GitHub issues and pull requests with the 
 
 Apply the global `technical-writing` and `unslop` skills to every issue body, PR body, and commit message. Do not copy prose rules here.
 
-Use `scripts/bin/gh` instead of bare `gh` for `pr create`, `pr edit`, `issue create`, and `issue edit`. The wrapper validates the template headings, required content, `Refs #N` rule, and attribution check before calling `gh`.
+Use `scripts/bin/gh` instead of bare `gh` for `pr create`, `pr edit`, `issue create`, and `issue edit`. The wrapper validates the template headings, required content, `Refs #N` rule, and attribution check before calling `gh`. For `pr create`, it also prints `git log --oneline origin/<base>..<head>` and exits non-zero when the merge-base is behind `origin/<base>` or more than one commit exists, unless `GH_SKIP_BASE_CHECK=1` is set.
 
 ## Issue template
 

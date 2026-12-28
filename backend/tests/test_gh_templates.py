@@ -156,9 +156,13 @@ class TestGhWrapper(unittest.TestCase):
         fake_bin: Path,
         *,
         stdin_text: str | None = None,
+        cwd: Path | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             [str(WRAPPER_PATH), *args],
             env=env,
@@ -166,7 +170,31 @@ class TestGhWrapper(unittest.TestCase):
             text=True,
             capture_output=True,
             check=False,
+            cwd=cwd,
         )
+
+    def _git(self, repo: Path, *cmd: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), *cmd],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    def _init_repo_with_origin(self, repo: Path) -> None:
+        repo.mkdir(parents=True, exist_ok=True)
+        self._git(repo, "init", "-b", "main")
+        self._git(repo, "config", "user.email", "test@example.com")
+        self._git(repo, "config", "user.name", "Test User")
+        (repo / "a.txt").write_text("base\n", encoding="utf-8")
+        self._git(repo, "add", "a.txt")
+        self._git(repo, "commit", "-m", "chore: initial commit")
+        self._git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def _commit_file(self, repo: Path, name: str, content: str, message: str) -> None:
+        (repo / name).write_text(content, encoding="utf-8")
+        self._git(repo, "add", name)
+        self._git(repo, "commit", "-m", message)
 
     def test_passthrough_commands_and_metadata_only_edits_call_real_gh(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -223,3 +251,110 @@ class TestGhWrapper(unittest.TestCase):
             )
             self.assertEqual(good_pr_stdin.returncode, 0, good_pr_stdin.stderr)
             self.assertEqual(len(log_path.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_pr_create_allows_single_commit_on_origin_base(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            log_path = tmp_path / "calls.log"
+            self._write_fake_gh(fake_bin, log_path)
+            repo = tmp_path / "repo"
+            self._init_repo_with_origin(repo)
+            self._git(repo, "checkout", "-b", "feat/clean")
+            self._commit_file(repo, "b.txt", "clean\n", "feat: clean change")
+
+            res = self._run_wrapper(
+                ["pr", "create", "--title", "feat: clean", "--body", _valid_pr_body()],
+                fake_bin,
+                cwd=repo,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("feat: clean change", res.stderr)
+            self.assertIn("origin/main..feat/clean (1)", res.stderr)
+            self.assertEqual(len(log_path.read_text(encoding="utf-8").splitlines()), 1)
+
+    def test_pr_create_blocks_stale_base_and_multi_commit_unless_overridden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            log_path = tmp_path / "calls.log"
+            self._write_fake_gh(fake_bin, log_path)
+            repo = tmp_path / "repo"
+            self._init_repo_with_origin(repo)
+
+            self._git(repo, "checkout", "-b", "feat/stale")
+            self._commit_file(repo, "stale.txt", "stale\n", "feat: stale work")
+            self._git(repo, "checkout", "main")
+            self._commit_file(repo, "main.txt", "advance\n", "chore: advance main")
+            self._git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            self._git(repo, "checkout", "feat/stale")
+
+            stale_res = self._run_wrapper(
+                ["pr", "create", "--title", "feat: stale", "--body", _valid_pr_body()],
+                fake_bin,
+                cwd=repo,
+            )
+            self.assertNotEqual(stale_res.returncode, 0)
+            self.assertIn("merge-base", stale_res.stderr)
+            self.assertIn("feat: stale work", stale_res.stderr)
+            self.assertFalse(log_path.exists())
+
+            self._git(repo, "checkout", "-b", "feat/multi", "origin/main")
+            self._commit_file(repo, "u.txt", "unrelated\n", "feat: unrelated parent")
+            self._commit_file(repo, "c.txt", "child\n", "feat: intended commit")
+
+            multi_res = self._run_wrapper(
+                ["pr", "create", "--title", "feat: multi", "--body", _valid_pr_body()],
+                fake_bin,
+                cwd=repo,
+            )
+            self.assertNotEqual(multi_res.returncode, 0)
+            self.assertIn("2 commits found", multi_res.stderr)
+            self.assertIn("feat: unrelated parent", multi_res.stderr)
+            self.assertIn("feat: intended commit", multi_res.stderr)
+            self.assertFalse(log_path.exists())
+
+            # Override allows multi-commit PR while still printing commit log.
+            override_res = self._run_wrapper(
+                ["pr", "create", "--title", "feat: multi", "--body", _valid_pr_body()],
+                fake_bin,
+                cwd=repo,
+                extra_env={"GH_SKIP_BASE_CHECK": "1"},
+            )
+            self.assertEqual(override_res.returncode, 0, override_res.stderr)
+            self.assertIn("GH_SKIP_BASE_CHECK=1", override_res.stderr)
+            self.assertIn("feat: unrelated parent", override_res.stderr)
+            self.assertEqual(len(log_path.read_text(encoding="utf-8").splitlines()), 1)
+
+    def test_pr_create_respects_base_flag_and_skips_missing_origin_base(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            log_path = tmp_path / "calls.log"
+            self._write_fake_gh(fake_bin, log_path)
+            repo = tmp_path / "repo"
+            self._init_repo_with_origin(repo)
+            self._git(repo, "checkout", "-b", "release")
+            self._commit_file(repo, "r.txt", "rel\n", "chore: release base")
+            self._git(repo, "update-ref", "refs/remotes/origin/release", "HEAD")
+            self._git(repo, "checkout", "-b", "fix/rel")
+            self._commit_file(repo, "f.txt", "fix\n", "fix: release patch")
+
+            res = self._run_wrapper(
+                ["pr", "create", "--base", "release", "--title", "fix: rel", "--body", _valid_pr_body()],
+                fake_bin,
+                cwd=repo,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("origin/release..fix/rel (1)", res.stderr)
+
+            missing_res = self._run_wrapper(
+                ["pr", "create", "-B", "nonexistent", "--title", "fix: rel", "--body", _valid_pr_body()],
+                fake_bin,
+                cwd=repo,
+            )
+            self.assertEqual(missing_res.returncode, 0, missing_res.stderr)
+            self.assertIn("origin/nonexistent not found; skipping", missing_res.stderr)
