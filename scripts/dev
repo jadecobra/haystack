@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HELPERS="$REPO_ROOT/.cursor/skills/verify-haystack/helpers"
+
+case "${1:-start}" in
+  start)
+    exec "$HELPERS/launch"
+    ;;
+  doctor)
+    exec "$HELPERS/doctor"
+    ;;
+  stop|cleanup)
+    exec "$HELPERS/cleanup"
+    ;;
+  *)
+    echo "usage: scripts/dev [start|doctor|stop]" >&2
+    exit 2
+    ;;
+esac

@@ -13,6 +13,7 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 - `docs/CONTEXT.md` maps data ownership and change impact across the repo and workflows.
 - `docs/adr/` holds accepted architecture decision records.
 - `.github/workflows/` defines CI, Vercel and Render deploys, click-through checks, and scheduled data refreshes.
+- `scripts/dev` starts, checks (`doctor`), and stops (`stop`) the isolated local dev servers on ports `3457-3464` (frontend) and `8015-8022` (backend) by wrapping `.cursor/skills/verify-haystack/helpers/`.
 - `scripts/click-through/` holds Playwright suites run in PR CI and post-deploy checks.
 - `.cursor/skills/verify-haystack/` holds the isolated local verification harness (`launch`, `doctor`, `http`, `live-origin`).
 - `.agents/skills/pr-issue/` holds the GitHub issue and PR workflow skill (symlinked from `.cursor/skills/pr-issue`).
@@ -20,6 +21,7 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 
 ## Commands
 
+- Start local dev servers on isolated ports (`3457-3464` / `8015-8022`) with `scripts/dev`, verify with `scripts/dev doctor`, and stop with `scripts/dev stop`. Do not bind `:3000` or `:8000`.
 - Run backend tests and lint with `cd backend && uv run pytest tests/ && uv run ruff check .`.
 - Run frontend tests, build, and lint with `cd frontend && pnpm test && BACKEND_ORIGIN=https://example.invalid pnpm run build && pnpm run lint`.
 - Print the locked metric contract with `uv run longmuch contract`.
