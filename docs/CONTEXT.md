@@ -36,14 +36,14 @@ Despite its legacy filename, `sic_peers.json` ranks peers in three tiers: S&P 15
 
 ## Main-red issue close path
 
-The `track` job in `.github/workflows/main-red-issue.yml` runs only when a watched workflow on `main` concludes `failure`, `timed_out`, or `startup_failure`. Green runs skip the job.
+The `track` job in `.github/workflows/main-red-issue.yml` runs when a watched workflow on `main` concludes `failure`, `timed_out`, `startup_failure`, or `success` (excluding `pull_request` and `pull_request_target` events).
 
 Close path:
 
-- haystack-eng owns the fix PR. After merge, when that workflow's next main run is green, close the main-red issue with the run link.
-- Architect wake backstop: if the latest main run is green and the main-red issue is open, close it with the run link. The same backstop closes the issue after a green rerun with no PR.
+- On `success`, the `track` job matches the open `main-red` issue by exact title (`main is red: <workflow name>`), posts the passing run URL, and closes the issue with `gh issue close`.
+- If the open issue belongs to a different workflow or no matching issue is open, the job exits without changing any issue.
 
-Use `Refs #N` on the fix PR, not `Closes #N` (see `.github/pull_request_template.md`).
+Use `Refs #N` on the fix PR, not `Closes #N` (see `.github/pull_request_template.md`), because closing on merge happens before the post-merge `main` run passes.
 
 ## Bombadil browser properties
 
