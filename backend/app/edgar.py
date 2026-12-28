@@ -788,8 +788,8 @@ def _pick_annual_by_year(entries: list[dict[str, Any]]) -> dict[int, float]:
     date, so it does not become the value for Y when the current year has
     a longer fact (successor, quarter, or YTD) and no annual-duration fact
     of its own. If no duration candidate matches, Y is absent and the
-    ladder falls through. Instant facts (no ``start``) skip the end check
-    and still resolve by max filed, then max end.
+    ladder falls through. Instant facts (no ``start``) are kept only when
+    ``fiscal_year_label(end) == Y``, then resolved by max filed, then max end.
     """
     by_year: dict[int, list[tuple[str, str, float, dict[str, Any]]]] = {}
     for e in entries:
@@ -821,7 +821,16 @@ def _pick_annual_by_year(entries: list[dict[str, Any]]) -> dict[int, float]:
         if anchor_days is not None and anchor_days < 300:
             short_stub_years.add(year)
         eligible = [
-            item for item in candidates if _duration_end_matches_anchor(item[3], anchor)
+            item
+            for item in candidates
+            if _duration_end_matches_anchor(item[3], anchor)
+            and (
+                bool(item[3].get("start"))
+                or (
+                    (end_date := _parse_iso_date(item[3].get("end"))) is not None
+                    and fiscal_year_label(end_date) == year
+                )
+            )
         ]
         if not eligible:
             continue

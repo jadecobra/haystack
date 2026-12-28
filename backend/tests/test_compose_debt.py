@@ -9,6 +9,7 @@ from pathlib import Path
 from app.edgar import (
     compose_debt,
     map_companyfacts_to_statements,
+    normalize_fiscal_years,
 )
 
 
@@ -109,14 +110,15 @@ class TestComposeDebtRealGoldens(unittest.TestCase):
         self.assertEqual(states[2025], "zero")
 
     def test_lulu_line_of_credit_zero_only_is_zero(self):
-        # lululemon FY2025: the only ladder fact is LineOfCredit = 0.
-        # That partial zero follows the no-ladder path. Liabilities is
-        # reported and interest is not material, so the state is zero.
-        # Total stays 0.0.
+        # lululemon FY2025 (ended 2026-02-01, normalized to 2026): the only
+        # ladder fact is LineOfCredit = 0. That partial zero follows the
+        # no-ladder path. Liabilities is reported and interest is not material,
+        # so the state is zero. Total stays 0.0.
         payload = self._load("lulu_debt_fy2025_companyfacts.json")
-        totals, states = compose_debt(payload["facts"]["us-gaap"])
-        self.assertEqual(totals[2025], 0.0)
-        self.assertEqual(states[2025], "zero")
+        normalized = normalize_fiscal_years(payload)
+        totals, states = compose_debt(normalized["facts"]["us-gaap"])
+        self.assertEqual(totals[2026], 0.0)
+        self.assertEqual(states[2026], "zero")
 
     def test_cprt_no_ladder_immaterial_interest_is_zero(self):
         # Copart FY2026: no debt-ladder tags. Liabilities is reported.
@@ -146,3 +148,73 @@ class TestComposeDebtRealGoldens(unittest.TestCase):
         }
         _years, statements = map_companyfacts_to_statements(payload)
         self.assertEqual(statements[2024]["revenue"], 100.0)
+
+
+def _instant(end: str, val: float, fy: int, filed: str) -> dict:
+    return {
+        "end": end,
+        "val": val,
+        "fy": fy,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": filed,
+    }
+
+
+class TestStaleInstantEndDates(unittest.TestCase):
+    def test_adi_ignores_stale_short_term_borrowings(self):
+        us_gaap = _gaap(
+            ShortTermBorrowings=[_instant("2014-07-22", 2_000_000_000.0, 2015, "2015-11-24")],
+            UnsecuredLongTermDebt=[_instant("2015-10-31", 498_497_000.0, 2015, "2015-11-24")],
+        )
+        totals, states = compose_debt(us_gaap)
+        self.assertEqual(totals[2015], 498_497_000.0)
+        self.assertEqual(states[2015], "positive")
+
+    def test_akam_ignores_stale_senior_notes(self):
+        us_gaap = _gaap(
+            SeniorNotes=[
+                _instant("2004-01-31", 200_000_000.0, 2010, "2011-03-01"),
+                _instant("2004-01-31", 200_000_000.0, 2011, "2012-02-29"),
+            ],
+            Liabilities=[
+                _instant("2010-12-31", 175_071_000.0, 2010, "2011-03-01"),
+                _instant("2011-12-31", 189_251_000.0, 2011, "2012-02-29"),
+            ],
+        )
+        totals, states = compose_debt(us_gaap)
+        self.assertNotIn(2010, totals)
+        self.assertNotIn(2011, totals)
+        self.assertEqual(states[2010], "zero")
+        self.assertEqual(states[2011], "zero")
+
+    def test_csgp_ignores_stale_carrying_amount_for_zero_debt(self):
+        us_gaap = _gaap(
+            DebtInstrumentCarryingAmount=[
+                _instant("2016-12-31", 345_000_000.0, 2017, "2018-02-23")
+            ],
+            LongTermDebtNoncurrent=[_instant("2017-12-31", 0.0, 2017, "2018-02-23")],
+            LongTermDebtCurrent=[_instant("2017-12-31", 0.0, 2017, "2018-02-23")],
+            Liabilities=[_instant("2017-12-31", 222_191_000.0, 2017, "2018-02-23")],
+        )
+        totals, states = compose_debt(us_gaap)
+        self.assertEqual(totals[2017], 0.0)
+        self.assertEqual(states[2017], "zero")
+
+    def test_psa_ignores_stale_short_term_borrowings(self):
+        us_gaap = _gaap(
+            ShortTermBorrowings=[_instant("2013-12-31", 700_000_000.0, 2014, "2015-02-25")],
+            NotesPayable=[_instant("2014-12-31", 64_364_000.0, 2014, "2015-02-25")],
+            Liabilities=[_instant("2014-12-31", 311_505_000.0, 2014, "2015-02-25")],
+        )
+        totals, states = compose_debt(us_gaap)
+        self.assertEqual(totals[2014], 64_364_000.0)
+        self.assertEqual(states[2014], "positive")
+
+    def test_52_53_week_early_january_instant_is_kept(self):
+        us_gaap = _gaap(
+            LongTermDebt=[_instant("2026-01-03", 500_000_000.0, 2025, "2026-02-20")],
+        )
+        totals, states = compose_debt(us_gaap)
+        self.assertEqual(totals[2025], 500_000_000.0)
+        self.assertEqual(states[2025], "positive")
