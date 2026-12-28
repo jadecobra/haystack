@@ -470,6 +470,91 @@ export const sectorPageHasRows = always(() => {
   );
 });
 
+const sectorDebtFilterState = extract((state) => {
+  const doc = state.document;
+  const win = state.window;
+  const loc = readLocation(win);
+  const pathname = loc?.pathname ?? null;
+  const debtParam =
+    new URLSearchParams(loc?.search ?? "").get("debt") === "none";
+
+  const loading = doc.querySelector('[data-testid="sector-table-loading"]');
+  const isLoading = loading !== null && isVisible(win, loading);
+
+  const hasSectorTable = Array.from(
+    doc.querySelectorAll('[data-testid="sector-table"]'),
+  ).some((el) => isVisible(win, el));
+
+  const hasDebtToggle = Array.from(
+    doc.querySelectorAll('[data-testid="sector-debt-toggle"]'),
+  ).some((el) => isVisible(win, el));
+  const hasDebtToggleInDom =
+    doc.querySelector('[data-testid="sector-debt-toggle"]') !== null;
+
+  const hasDebtCaveat = Array.from(
+    doc.querySelectorAll('[data-testid="sector-debt-caveat"]'),
+  ).some((el) => isVisible(win, el));
+
+  const debtCells = Array.from(
+    doc.querySelectorAll('[data-testid="sector-de"]'),
+  ).filter((el) => isVisible(win, el));
+  const debtCellCount = debtCells.length;
+  const allDebtFree =
+    debtCellCount > 0 &&
+    debtCells.every((el) => (el.textContent ?? "").trim() === "0 (no debt)");
+
+  return {
+    isInfoTechDebtNone:
+      pathname === "/sector/information-technology" && debtParam,
+    isFinancials: pathname === "/sector/financials",
+    isLoading,
+    hasSectorTable,
+    hasDebtToggle,
+    hasDebtToggleInDom,
+    hasDebtCaveat,
+    debtCellCount,
+    allDebtFree,
+  };
+});
+
+export const sectorInfoTechDebtNoneShowsDebtFreeRows = always(() => {
+  if (!sectorDebtFilterState.current.isInfoTechDebtNone) return true;
+  const ready = () => {
+    const s = sectorDebtFilterState.current;
+    return (
+      !s.isLoading &&
+      s.hasDebtToggle &&
+      s.hasDebtCaveat &&
+      s.debtCellCount > 0 &&
+      s.allDebtFree
+    );
+  };
+  return now(ready).or(
+    next(
+      eventually(
+        () => !sectorDebtFilterState.current.isInfoTechDebtNone || ready(),
+      ).within(5, "seconds"),
+    ),
+  );
+});
+
+export const sectorFinancialsOmitsDebtToggle = always(() => {
+  const s = sectorDebtFilterState.current;
+  if (!s.isFinancials) return true;
+  if (s.hasDebtToggleInDom) return false;
+  const ready = () => {
+    const curr = sectorDebtFilterState.current;
+    return !curr.isLoading && curr.hasSectorTable && !curr.hasDebtToggleInDom;
+  };
+  return now(ready).or(
+    next(
+      eventually(
+        () => !sectorDebtFilterState.current.isFinancials || ready(),
+      ).within(5, "seconds"),
+    ),
+  );
+});
+
 const backtestHasChartAndCaveats = extract((state) => {
   const hasChart = Array.from(
     state.document.querySelectorAll('[data-testid="backtest-chart"]'),
@@ -815,6 +900,29 @@ const peerSortActions = actions(() => {
     : [clickPeerSort("OE yield")];
 });
 
+const navigateToPath = registerCustomAction(
+  "navigateToPath",
+  async (_doc, win, path: string) => {
+    win.location.assign(path);
+  },
+);
+
+const sectorInfoTechDebtNoneActions = actions(() => [
+  navigateToPath("/sector/information-technology?debt=none"),
+]).when(
+  () =>
+    !isAnyRouteWaiting() &&
+    currentPath.current !== "/sector/information-technology?debt=none",
+);
+
+const sectorFinancialsActions = actions(() => [
+  navigateToPath("/sector/financials"),
+]).when(
+  () =>
+    !isAnyRouteWaiting() &&
+    currentPathname.current !== "/sector/financials",
+);
+
 const narrowViewportAction = actions(() => [
   { SetViewport: { width: 390, height: 844 } },
 ]);
@@ -844,6 +952,8 @@ export const coverageActions = weighted([
   [16, peerSortActions],
   [4, docsAndLogoClicks],
   [4, sectorGroupClicks],
+  [10, sectorInfoTechDebtNoneActions],
+  [10, sectorFinancialsActions],
   [10, backtestYearActions],
   [2, narrowViewportAction],
   [1, scroll.when(() => currentPathname.current === "/")],
