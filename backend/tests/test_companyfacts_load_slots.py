@@ -89,3 +89,52 @@ def test_analyze_returns_503_with_retry_after_when_busy(monkeypatch):
     resp = fastapi.testclient.TestClient(main.app).get("/analyze/AAPL")
     assert resp.status_code == 503
     assert resp.headers["retry-after"] == "2"
+
+
+def test_default_max_loads_is_one():
+    assert edgar._DEFAULT_MAX_LOADS == 1
+
+
+def test_statements_cache_hits_copies_and_clears(monkeypatch):
+    edgar.clear_mem_cache()
+    calls = 0
+
+    def fake_fetch(_cik, *, meta=None):
+        nonlocal calls
+        calls += 1
+        if meta is not None:
+            meta["cache_source"] = "network"
+        return {"cik": 320193, "entityName": "Test Corp", "facts": {"us-gaap": {}}}
+
+    monkeypatch.setattr(edgar, "resolve_cik", lambda _ticker: "0000320193")
+    monkeypatch.setattr(edgar, "fetch_companyfacts", fake_fetch)
+    monkeypatch.setattr(edgar, "predecessor_ciks", lambda _cik: [])
+    monkeypatch.setattr(
+        edgar,
+        "map_companyfacts_to_statements",
+        lambda _payload, financial=False: ([2024], {2024: {"revenue": 100.0}}),
+    )
+    monkeypatch.setattr("app.share_classes.apply", lambda _cik, _st: None)
+    monkeypatch.setattr("app.quote.recent_splits", lambda _ticker: [])
+
+    meta1: dict[str, object] = {}
+    years1, st1, cik1, name1 = edgar.statements_for_ticker("TEST", meta=meta1)
+    assert calls == 1
+    assert meta1["cache_source"] == "network"
+    assert years1 == [2024]
+    assert cik1 == "0000320193"
+    assert name1 == "Test Corp"
+
+    years1.append(2025)
+    st1[2024]["revenue"] = 999.0
+
+    meta2: dict[str, object] = {}
+    years2, st2, _cik2, _name2 = edgar.statements_for_ticker("test", meta=meta2)
+    assert calls == 1
+    assert meta2["cache_source"] == "mem"
+    assert years2 == [2024]
+    assert st2[2024]["revenue"] == 100.0
+
+    edgar.clear_mem_cache()
+    edgar.statements_for_ticker("TEST")
+    assert calls == 2

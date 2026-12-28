@@ -70,8 +70,9 @@ _PAYLOAD_RSS_FACTOR = 1.5
 
 _MAX_LOADS_ENV = "HAYSTACK_COMPANYFACTS_MAX_LOADS"
 _LOAD_WAIT_ENV = "HAYSTACK_COMPANYFACTS_LOAD_WAIT_S"
-_DEFAULT_MAX_LOADS = 2
+_DEFAULT_MAX_LOADS = 1
 _DEFAULT_LOAD_WAIT_S = 15.0
+_STATEMENTS_CACHE_MAX_ENTRIES = 2000
 
 
 class CompanyfactsBusy(RuntimeError):
@@ -242,6 +243,9 @@ class _CompanyfactsMemCache:
 
 
 _mem_cache = _CompanyfactsMemCache()
+_statements_cache: OrderedDict[
+    str, tuple[float, tuple[list[int], dict[int, StatementRow], str, str | None]]
+] = OrderedDict()
 _inflight: dict[str, Future] = {}
 _ticker_map_inflight: Future[dict[str, str]] | None = None
 _identity_set = False
@@ -414,9 +418,10 @@ def _fetch_companyfacts_uncached(cik: str) -> dict[str, Any]:
 
 
 def clear_mem_cache() -> None:
-    """Clear the in-memory companyfacts cache."""
+    """Clear the in-memory companyfacts and statements caches."""
     with _lock:
         _mem_cache.clear()
+        _statements_cache.clear()
 
 
 def fetch_companyfacts(
@@ -463,16 +468,16 @@ def fetch_companyfacts(
                 payload = _fetch_companyfacts_uncached(key)
                 _write_disk_cache(key, payload)
                 source = "network"
+            cache = _mem_cache
+            budget = cache.max_bytes
+            size_bytes = cache.measure(payload) if budget > 0 else 0
+            with _lock:
+                if _mem_cache is cache:
+                    _mem_cache.put(key, payload, size_bytes=size_bytes)
+                else:
+                    _mem_cache.put(key, payload)
         finally:
             _load_slots.release()
-        cache = _mem_cache
-        budget = cache.max_bytes
-        size_bytes = cache.measure(payload) if budget > 0 else 0
-        with _lock:
-            if _mem_cache is cache:
-                _mem_cache.put(key, payload, size_bytes=size_bytes)
-            else:
-                _mem_cache.put(key, payload)
         future.set_result((payload, source))
         if meta is not None:
             meta["cache_source"] = source
@@ -2769,6 +2774,43 @@ def apply_market_splits(
             row["dividends_per_share"] = row_dps / factor
 
 
+def _copy_statements_result(
+    result: tuple[list[int], dict[int, StatementRow], str, str | None],
+) -> tuple[list[int], dict[int, StatementRow], str, str | None]:
+    years, statements, cik, name = result
+    copied: dict[int, StatementRow] = {y: row.copy() for y, row in statements.items()}
+    return list(years), copied, cik, name
+
+
+def _get_statements_cache(
+    ticker_key: str,
+    now: float,
+) -> tuple[list[int], dict[int, StatementRow], str, str | None] | None:
+    with _lock:
+        entry = _statements_cache.get(ticker_key)
+        if entry is None:
+            return None
+        stored_at, result = entry
+        if now - stored_at >= _CACHE_TTL_S:
+            _statements_cache.pop(ticker_key, None)
+            return None
+        _statements_cache.move_to_end(ticker_key)
+        return _copy_statements_result(result)
+
+
+def _put_statements_cache(
+    ticker_key: str,
+    result: tuple[list[int], dict[int, StatementRow], str, str | None],
+    now: float,
+) -> None:
+    stored = _copy_statements_result(result)
+    with _lock:
+        _statements_cache.pop(ticker_key, None)
+        _statements_cache[ticker_key] = (now, stored)
+        while len(_statements_cache) > _STATEMENTS_CACHE_MAX_ENTRIES:
+            _statements_cache.popitem(last=False)
+
+
 def statements_for_ticker(
     ticker: str,
     *,
@@ -2779,6 +2821,13 @@ def statements_for_ticker(
     Returns (years, statements, cik, company_name).
     Optional ``meta`` is forwarded to ``fetch_companyfacts`` for cache_source.
     """
+    ticker_key = ticker.upper().strip()
+    now = time.time()
+    cached = _get_statements_cache(ticker_key, now)
+    if cached is not None:
+        if meta is not None:
+            meta["cache_source"] = "mem"
+        return cached
     cik = resolve_cik(ticker)
     try:
         payload = fetch_companyfacts(cik, meta=meta)
@@ -2813,4 +2862,6 @@ def statements_for_ticker(
     apply_market_splits(
         statements, quote.recent_splits(ticker), basis=latest_filed(payload)
     )
-    return years, statements, cik, entity_name(payload)
+    result = (years, statements, cik, entity_name(payload))
+    _put_statements_cache(ticker_key, result, time.time())
+    return result
