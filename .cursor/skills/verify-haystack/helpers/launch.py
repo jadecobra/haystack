@@ -196,6 +196,17 @@ def next_dev_lock_pid() -> str:
     return (out.splitlines() or [""])[0].strip()
 
 
+def pid_command(pid: str) -> str:
+    try:
+        return subprocess.check_output(
+            ["ps", "-o", "command=", "-p", pid],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except subprocess.CalledProcessError:
+        return ""
+
+
 def cleanup_prior_verify_if_lock_held() -> None:
     holder = next_dev_lock_pid()
     if not holder:
@@ -203,10 +214,12 @@ def cleanup_prior_verify_if_lock_held() -> None:
     env = load_current_run_env()
     ours = {env.get("FRONTEND_PID", ""), env.get("FRONTEND_LISTEN_PID", "")}
     if holder not in ours:
+        cmd = pid_command(holder)
+        detail = f" ({cmd})" if cmd else ""
         die(
-            f"frontend/.next/dev/lock is held by pid {holder}, which is not this skill's "
-            f".current-run frontend. One next dev per frontend/ tree. Cleanup that process "
-            f"or wait; do not start a second isolated Next."
+            f"frontend/.next/dev/lock is held by pid {holder}{detail}, which is not this skill's "
+            f".current-run frontend. Only one next dev may run per frontend/ tree. "
+            f"Stop that process (`kill {holder}`) or wait for it to exit, then retry."
         )
     print("verify-haystack: prior verify frontend holds .next/dev/lock; running helpers/cleanup")
     subprocess.check_call([str(HELPERS / "cleanup")], cwd=str(REPO_ROOT))
