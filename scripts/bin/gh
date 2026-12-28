@@ -46,6 +46,7 @@ body_val=""
 body_file=""
 title_val=""
 head_val=""
+base_val=""
 stdin_mode=0
 
 args=("$@")
@@ -116,6 +117,20 @@ while [ "$i" -lt "${#args[@]}" ]; do
     --head=*)
       head_val="${arg#--head=}"
       ;;
+    --base|-B)
+      i=$((i + 1))
+      if [ "$i" -ge "${#args[@]}" ]; then
+        echo "gh wrapper: missing value for $arg" >&2
+        exit 1
+      fi
+      base_val="${args[$i]}"
+      ;;
+    --base=*)
+      base_val="${arg#--base=}"
+      ;;
+    -B*)
+      base_val="${arg#-B}"
+      ;;
   esac
   i=$((i + 1))
 done
@@ -177,11 +192,82 @@ else
   check_file="$tmp_body"
 fi
 
+repo_dir="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$ROOT_DIR")"
+
 if [ "$kind" = "pr" ] && [ -z "$head_val" ]; then
-  head_val="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  head_val="$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 fi
 
+check_pr_base() {
+  local base_name="${base_val:-main}"
+  local base_ref="origin/$base_name"
+
+  if ! git -C "$repo_dir" rev-parse --verify --quiet "$base_ref^{commit}" >/dev/null; then
+    echo "gh wrapper: $base_ref not found; skipping base branch check" >&2
+    return 0
+  fi
+
+  local head_ref="${head_val#*:}"
+  if [ -z "$head_ref" ] || ! git -C "$repo_dir" rev-parse --verify --quiet "$head_ref^{commit}" >/dev/null; then
+    head_ref="HEAD"
+  fi
+  if ! git -C "$repo_dir" rev-parse --verify --quiet "$head_ref^{commit}" >/dev/null; then
+    echo "gh wrapper: head ref '$head_ref' not found; skipping base branch check" >&2
+    return 0
+  fi
+
+  local commit_log commit_count base_tip merge_base
+  commit_log="$(git -C "$repo_dir" log --oneline "$base_ref..$head_ref")"
+  commit_count="$(git -C "$repo_dir" rev-list --count "$base_ref..$head_ref")"
+
+  echo "gh wrapper: commits in $base_ref..$head_ref ($commit_count):" >&2
+  if [ -n "$commit_log" ]; then
+    printf '%s\n' "$commit_log" >&2
+  else
+    echo "(none)" >&2
+  fi
+
+  base_tip="$(git -C "$repo_dir" rev-parse "$base_ref^{commit}")"
+  merge_base="$(git -C "$repo_dir" merge-base "$base_ref" "$head_ref" 2>/dev/null || true)"
+
+  local errors=()
+  if [ -z "$merge_base" ]; then
+    errors+=("no merge-base between $base_ref and $head_ref")
+  elif [ "$merge_base" != "$base_tip" ]; then
+    local mb_short tip_short
+    mb_short="$(git -C "$repo_dir" rev-parse --short "$merge_base")"
+    tip_short="$(git -C "$repo_dir" rev-parse --short "$base_tip")"
+    errors+=("merge-base ($mb_short) is not at $base_ref tip ($tip_short); rebase onto $base_ref")
+  fi
+
+  if [ "$commit_count" -gt 1 ]; then
+    errors+=("$commit_count commits found between $base_ref and $head_ref (expected 1); squash commits or verify intent")
+  fi
+
+  if [ "${#errors[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  local err
+  if [ "${GH_SKIP_BASE_CHECK:-0}" = "1" ]; then
+    for err in "${errors[@]}"; do
+      echo "gh wrapper: warning (GH_SKIP_BASE_CHECK=1): $err" >&2
+    done
+    return 0
+  fi
+
+  for err in "${errors[@]}"; do
+    echo "gh wrapper: $err" >&2
+  done
+  echo "gh wrapper: set GH_SKIP_BASE_CHECK=1 to override" >&2
+  return 1
+}
+
 python3 "$VALIDATOR" --kind "$kind" --body-file "$check_file" --title "$title_val" --branch "$head_val"
+
+if [ "$kind" = "pr" ] && [ "$action" = "create" ]; then
+  check_pr_base
+fi
 
 if [ "$stdin_mode" -eq 1 ]; then
   "$REAL_GH" "${forward_args[@]}"
