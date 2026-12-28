@@ -18,6 +18,7 @@ LongMuch computes annual SEC 10-K metrics, owner earnings yields, and peer table
 - `.cursor/skills/verify-haystack/` holds the isolated local verification harness (`launch`, `doctor`, `http`, `live-origin`).
 - `.agents/skills/pr-issue/` holds the GitHub issue and PR workflow skill (symlinked from `.cursor/skills/pr-issue`).
 - `scripts/bin/gh` and `scripts/gh_template_check.py` enforce `.github/` issue and PR templates locally.
+- `.agents/hooks.json` and `scripts/guard_gh_wrapper.py` block bare `gh` calls for `pr`/`issue` `create`/`edit` in Antigravity `run_command` steps.
 
 ## Commands
 

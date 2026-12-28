@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import stat
@@ -14,18 +15,24 @@ from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER_PATH = ROOT / "scripts" / "gh_template_check.py"
+GUARD_PATH = ROOT / "scripts" / "guard_gh_wrapper.py"
+HOOKS_PATH = ROOT / ".agents" / "hooks.json"
 WRAPPER_PATH = ROOT / "scripts" / "bin" / "gh"
 ISSUE_TEMPLATE_PATH = ROOT / ".github" / "ISSUE_TEMPLATE" / "issue.md"
 PR_TEMPLATE_PATH = ROOT / ".github" / "pull_request_template.md"
 SKILL_PATH = ROOT / ".agents" / "skills" / "pr-issue" / "SKILL.md"
 
 
-def _load_checker() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("gh_template_check", CHECKER_PATH)
+def _load_module(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _load_checker() -> ModuleType:
+    return _load_module("gh_template_check", CHECKER_PATH)
 
 
 def _valid_issue_body() -> str:
@@ -358,3 +365,66 @@ class TestGhWrapper(unittest.TestCase):
             )
             self.assertEqual(missing_res.returncode, 0, missing_res.stderr)
             self.assertIn("origin/nonexistent not found; skipping", missing_res.stderr)
+
+
+class TestGhWrapperGuardHook(unittest.TestCase):
+    guard: ModuleType
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.guard = _load_module("guard_gh_wrapper", GUARD_PATH)
+
+    def test_hooks_json_registers_guard_script(self) -> None:
+        config = json.loads(HOOKS_PATH.read_text(encoding="utf-8"))
+        entries = config["guard-gh-wrapper"]["PreToolUse"]
+        self.assertEqual(entries[0]["matcher"], "run_command")
+        command = entries[0]["hooks"][0]["command"]
+        script_path = (HOOKS_PATH.parent / command.split()[-1]).resolve()
+        self.assertEqual(script_path, GUARD_PATH)
+
+    def test_evaluate_command_denies_bare_and_absolute_gh_writes(self) -> None:
+        denied = [
+            "gh pr create --title x --body y",
+            "git status && gh pr edit 12 --body y",
+            "/opt/homebrew/bin/gh issue create --title x --body y",
+            "env FOO=1 gh issue edit 405 --body y",
+            "gh pr create --title 'a && b' --body y",
+            "echo ok\ngh pr create --title x",
+        ]
+        for cmd in denied:
+            result = self.guard.evaluate_command(cmd)
+            self.assertEqual(result["decision"], "deny", cmd)
+            self.assertIn("scripts/bin/gh", result["reason"])
+
+    def test_evaluate_command_allows_wrapper_and_read_commands(self) -> None:
+        allowed = [
+            "./scripts/bin/gh pr create --title x --body y",
+            "scripts/bin/gh issue edit 12 --body y",
+            "/repo/scripts/bin/gh pr edit 12 --body y",
+            'PATH="$PWD/scripts/bin:$PATH" gh pr create --title x --body y',
+            "gh pr view 410",
+            "gh issue list --state open",
+            'echo "gh pr create --title x"',
+        ]
+        for cmd in allowed:
+            result = self.guard.evaluate_command(cmd)
+            self.assertEqual(result["decision"], "allow", cmd)
+
+    def test_hook_cli_reads_stdin_payload(self) -> None:
+        payload = json.dumps(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "gh pr create --title x --body y"},
+                }
+            }
+        )
+        res = subprocess.run(
+            ["python3", str(GUARD_PATH)],
+            input=payload,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        out = json.loads(res.stdout)
+        self.assertEqual(out["decision"], "deny")
