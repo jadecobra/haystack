@@ -325,6 +325,7 @@ def filter_companyfacts_by_date(companyfacts: dict[str, Any], as_of: date) -> di
         if filtered_tags:
             filtered_facts[taxonomy] = filtered_tags
     out = dict(companyfacts)
+    out.pop(edgar._LATEST_FILED_KEY, None)
     out["facts"] = filtered_facts
     return out
 

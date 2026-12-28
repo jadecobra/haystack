@@ -19,9 +19,10 @@ from concurrent.futures import Future
 from datetime import date, timedelta
 from pathlib import Path
 from statistics import median
-from typing import Any, NamedTuple
+from typing import Any, BinaryIO, NamedTuple
 
 import httpx
+import ijson
 
 from app.metrics import StatementRow
 from app.tags import TAG_PREFS
@@ -390,6 +391,220 @@ def _cache_path(cik: str) -> Path:
     return _CACHE_DIR / f"{_cik_pad(cik)}.json"
 
 
+_KEEP_US_GAAP_TAGS: frozenset[str] = frozenset(
+    tag for tags in TAG_PREFS.values() for tag in tags
+) | frozenset(
+    {
+        "Goodwill",
+        "IntangibleAssetsNetExcludingGoodwill",
+        "PreferredStockValue",
+    }
+)
+_FY_META_KEY = "_fy_meta"
+_LATEST_FILED_KEY = "_latest_filed"
+
+
+def _download_url_to_file(
+    url: str, dest: Path, *, timeout: float = 60.0
+) -> None:
+    _ensure_identity()
+    _rate_gate()
+    headers = {
+        "User-Agent": sec_user_agent(),
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip, deflate",
+    }
+    try:
+        with (
+            httpx.Client(
+                timeout=timeout, headers=headers, follow_redirects=True
+            ) as client,
+            client.stream("GET", url) as resp,
+        ):
+            if resp.status_code == 404:
+                raise ValueError("unknown ticker / no companyfacts")
+            resp.raise_for_status()
+            with dest.open("wb") as out:
+                for chunk in resp.iter_bytes(chunk_size=65536):
+                    out.write(chunk)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+
+def _stream_parse_companyfacts(stream: BinaryIO) -> dict[str, Any]:
+    """Stream-parse SEC companyfacts JSON, keeping only tags and entries used."""
+    out: dict[str, Any] = {}
+    dei_out: dict[str, Any] = {}
+    gaap_out: dict[str, Any] = {}
+
+    dei_units: dict[str, list[dict[str, Any]]] = {}
+    gaap_units: dict[str, list[dict[str, Any]]] = {}
+
+    accn_fy: dict[str, int] = {}
+    accn_form: dict[str, str] = {}
+    end_counts: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
+    max_filed: date | None = None
+
+    depth = 0
+    top_key = ""
+    ns = ""
+    tag = ""
+    node_key = ""
+    unit_name = ""
+    field_name = ""
+    in_dei = False
+    in_gaap = False
+    is_core = False
+    keep_entry_dict = False
+    entry: dict[str, Any] | None = None
+
+    f_fp: Any = None
+    f_form: Any = None
+    f_accn: Any = None
+    f_start: Any = None
+    f_end: Any = None
+    f_filed: Any = None
+    f_fy: Any = None
+
+    for event, value in ijson.basic_parse(stream, use_float=True):
+        if event == "start_map":
+            depth += 1
+            if (
+                depth == 7
+                and top_key == "facts"
+                and node_key == "units"
+                and (in_dei or in_gaap)
+            ):
+                entry = {} if keep_entry_dict else None
+                f_fp = f_form = f_accn = f_start = f_end = f_filed = f_fy = None
+        elif event == "end_map":
+            if (
+                depth == 7
+                and top_key == "facts"
+                and node_key == "units"
+            ):
+                if in_dei and entry is not None:
+                    dei_units.setdefault(unit_name, []).append(entry)
+                elif in_gaap:
+                    if isinstance(f_filed, str):
+                        filed_date = _parse_iso_date(f_filed)
+                        if filed_date is not None and (
+                            max_filed is None or filed_date > max_filed
+                        ):
+                            max_filed = filed_date
+                    if f_fp == "FY":
+                        form_str = str(f_form or "")
+                        if form_str.startswith("10-K"):
+                            if f_accn:
+                                accn_form.setdefault(f_accn, form_str.upper())
+                            if f_accn and f_fy is not None:
+                                start_d = _parse_iso_date(f_start)
+                                end_d = _parse_iso_date(f_end)
+                                if (
+                                    start_d is not None
+                                    and end_d is not None
+                                    and 300 <= (end_d - start_d).days <= 380
+                                ):
+                                    filed_d = _parse_iso_date(f_filed)
+                                    if filed_d is None or end_d <= filed_d:
+                                        try:
+                                            fy_int = int(f_fy)
+                                        except (TypeError, ValueError):
+                                            pass
+                                        else:
+                                            accn_fy.setdefault(f_accn, fy_int)
+                                            end_counts[f_accn][end_d] += 1
+                    if entry is not None:
+                        fp_up = str(f_fp or "").upper()
+                        form_up = str(f_form or "").upper()
+                        if (fp_up == "FY" or "10-K" in form_up) and (
+                            is_core or (unit_name == "shares" and not f_start)
+                        ):
+                            gaap_units.setdefault(unit_name, []).append(entry)
+                entry = None
+            elif depth == 4 and top_key == "facts":
+                if in_dei and dei_units:
+                    dei_out[tag] = {"units": dei_units}
+                    dei_units = {}
+                elif in_gaap and gaap_units:
+                    gaap_out[tag] = {"units": gaap_units}
+                    gaap_units = {}
+            depth -= 1
+        elif event == "start_array":
+            depth += 1
+        elif event == "end_array":
+            depth -= 1
+        elif event == "map_key":
+            if depth == 1:
+                top_key = value
+            elif depth == 2 and top_key == "facts":
+                ns = value
+            elif depth == 3 and top_key == "facts":
+                tag = value
+                in_dei = (
+                    ns == "dei" and tag == "EntityCommonStockSharesOutstanding"
+                )
+                in_gaap = ns == "us-gaap"
+                is_core = in_gaap and (
+                    tag in _KEEP_US_GAAP_TAGS or tag.startswith(_MATURITY_PREFIX)
+                )
+                dei_units = {}
+                gaap_units = {}
+            elif depth == 4 and top_key == "facts":
+                node_key = value
+            elif depth == 5 and top_key == "facts" and node_key == "units":
+                unit_name = value
+                keep_entry_dict = (
+                    in_dei or is_core or (in_gaap and unit_name == "shares")
+                )
+            elif depth == 7 and top_key == "facts" and node_key == "units":
+                field_name = value
+        else:
+            if depth == 1 and top_key in ("cik", "entityName"):
+                out[top_key] = value
+            elif (
+                depth == 7
+                and top_key == "facts"
+                and node_key == "units"
+                and (in_dei or in_gaap)
+            ):
+                if entry is not None:
+                    entry[field_name] = value
+                if in_gaap:
+                    if field_name == "fp":
+                        f_fp = value
+                    elif field_name == "form":
+                        f_form = value
+                    elif field_name == "accn":
+                        f_accn = value
+                    elif field_name == "start":
+                        f_start = value
+                    elif field_name == "end":
+                        f_end = value
+                    elif field_name == "filed":
+                        f_filed = value
+                    elif field_name == "fy":
+                        f_fy = value
+
+    facts_out: dict[str, Any] = {}
+    if gaap_out:
+        facts_out["us-gaap"] = gaap_out
+    if dei_out:
+        facts_out["dei"] = dei_out
+    out["facts"] = facts_out
+    out[_FY_META_KEY] = {
+        "accn_end": {
+            a: _supported_annual_end(counts).isoformat()
+            for a, counts in end_counts.items()
+        },
+        "accn_fy": accn_fy,
+        "accn_form": accn_form,
+    }
+    out[_LATEST_FILED_KEY] = max_filed.isoformat() if max_filed is not None else None
+    return out
+
+
 def _read_disk_cache(cik: str) -> dict[str, Any] | None:
     path = _cache_path(cik)
     if not path.is_file():
@@ -398,12 +613,15 @@ def _read_disk_cache(cik: str) -> dict[str, Any] | None:
     if age > _CACHE_TTL_S:
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+        with path.open("rb") as f:
+            return _stream_parse_companyfacts(f)
+    except (ijson.JSONError, OSError, ValueError):
         return None
 
 
 def _write_disk_cache(cik: str, payload: dict[str, Any]) -> None:
+    if isinstance(payload, dict) and _FY_META_KEY in payload:
+        return
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = _cache_path(cik)
     tmp = path.with_suffix(".tmp")
@@ -414,7 +632,13 @@ def _write_disk_cache(cik: str, payload: dict[str, Any]) -> None:
 def _fetch_companyfacts_uncached(cik: str) -> dict[str, Any]:
     pad = _cik_pad(cik)
     url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{pad}.json"
-    return _http_get_json(url)
+    _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = _cache_path(cik)
+    tmp = path.with_suffix(".tmp")
+    _download_url_to_file(url, tmp)
+    tmp.replace(path)
+    with path.open("rb") as f:
+        return _stream_parse_companyfacts(f)
 
 
 def clear_mem_cache() -> None:
@@ -2407,44 +2631,54 @@ def normalize_fiscal_years(companyfacts: dict[str, Any]) -> dict[str, Any]:
     accn_end: dict[str, date] = {}
     accn_fy: dict[str, int] = {}
     accn_form: dict[str, str] = {}
-    # Annual ends per accession, so a handful of stray full-span facts
-    # (segment counts, purchase-accounting adjustments) cannot outvote the
-    # financial statements. SKYD's first 10-K has three such facts ending
-    # 2025-12-31 against ~120 statement facts ending 2024-12-31.
-    end_counts: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
-    for node in us_gaap.values():
-        units = (node or {}).get("units") if isinstance(node, dict) else None
-        for entries in (units or {}).values():
-            for e in entries if isinstance(entries, list) else []:
-                if not isinstance(e, dict) or e.get("fp") != "FY":
-                    continue
-                if not str(e.get("form") or "").startswith("10-K"):
-                    continue
-                accn = e.get("accn")
-                if accn:
-                    accn_form.setdefault(accn, str(e.get("form")).upper())
-                start = _parse_iso_date(e.get("start"))
-                end = _parse_iso_date(e.get("end"))
-                raw_fy = e.get("fy")
-                if raw_fy is None:
-                    continue
-                try:
-                    fy = int(raw_fy)
-                except (TypeError, ValueError):
-                    continue
-                filed = _parse_iso_date(e.get("filed"))
-                if not accn or start is None or end is None:
-                    continue
-                if not 300 <= (end - start).days <= 380:
-                    continue
-                # A period can't end after its filing date (TEL's FY2024
-                # 10-K carries a stray annual fact ending 2025-03-28).
-                if filed is not None and end > filed:
-                    continue
-                accn_fy.setdefault(accn, fy)
-                end_counts[accn][end] += 1
-    for accn, counts in end_counts.items():
-        accn_end[accn] = _supported_annual_end(counts)
+    fy_meta = companyfacts.get(_FY_META_KEY)
+    if isinstance(fy_meta, dict):
+        accn_end = {
+            a: parsed
+            for a, raw in (fy_meta.get("accn_end") or {}).items()
+            if (parsed := _parse_iso_date(raw)) is not None
+        }
+        accn_fy = {a: int(v) for a, v in (fy_meta.get("accn_fy") or {}).items()}
+        accn_form = dict(fy_meta.get("accn_form") or {})
+    else:
+        # Annual ends per accession, so a handful of stray full-span facts
+        # (segment counts, purchase-accounting adjustments) cannot outvote the
+        # financial statements. SKYD's first 10-K has three such facts ending
+        # 2025-12-31 against ~120 statement facts ending 2024-12-31.
+        end_counts: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
+        for node in us_gaap.values():
+            units = (node or {}).get("units") if isinstance(node, dict) else None
+            for entries in (units or {}).values():
+                for e in entries if isinstance(entries, list) else []:
+                    if not isinstance(e, dict) or e.get("fp") != "FY":
+                        continue
+                    if not str(e.get("form") or "").startswith("10-K"):
+                        continue
+                    accn = e.get("accn")
+                    if accn:
+                        accn_form.setdefault(accn, str(e.get("form")).upper())
+                    start = _parse_iso_date(e.get("start"))
+                    end = _parse_iso_date(e.get("end"))
+                    raw_fy = e.get("fy")
+                    if raw_fy is None:
+                        continue
+                    try:
+                        fy = int(raw_fy)
+                    except (TypeError, ValueError):
+                        continue
+                    filed = _parse_iso_date(e.get("filed"))
+                    if not accn or start is None or end is None:
+                        continue
+                    if not 300 <= (end - start).days <= 380:
+                        continue
+                    # A period can't end after its filing date (TEL's FY2024
+                    # 10-K carries a stray annual fact ending 2025-03-28).
+                    if filed is not None and end > filed:
+                        continue
+                    accn_fy.setdefault(accn, fy)
+                    end_counts[accn][end] += 1
+        for accn, counts in end_counts.items():
+            accn_end[accn] = _supported_annual_end(counts)
     fixes = {
         a: fiscal_year_label(end)
         for a, end in accn_end.items()
@@ -2717,11 +2951,30 @@ def merge_predecessor_facts(
                         or (e.get("start"), e.get("end")) not in succ_periods
                     )
                 )
+    succ_meta = successor.get(_FY_META_KEY)
+    pred_meta = predecessor.get(_FY_META_KEY)
+    if isinstance(succ_meta, dict) and isinstance(pred_meta, dict):
+        merged_meta: dict[str, Any] = {}
+        for field in ("accn_end", "accn_fy", "accn_form"):
+            combined = dict(pred_meta.get(field) or {})
+            combined.update(succ_meta.get(field) or {})
+            merged_meta[field] = combined
+        out[_FY_META_KEY] = merged_meta
+    else:
+        out.pop(_FY_META_KEY, None)
+    if _LATEST_FILED_KEY in successor or _LATEST_FILED_KEY in predecessor:
+        succ_latest = latest_filed(successor)
+        pred_latest = latest_filed(predecessor)
+        candidates = [d for d in (succ_latest, pred_latest) if d is not None]
+        out[_LATEST_FILED_KEY] = max(candidates).isoformat() if candidates else None
     return out
 
 
 def latest_filed(companyfacts: dict[str, Any]) -> date | None:
     """Latest ISO ``filed`` date across every us-gaap fact in companyfacts."""
+    if isinstance(companyfacts, dict) and _LATEST_FILED_KEY in companyfacts:
+        raw = companyfacts[_LATEST_FILED_KEY]
+        return _parse_iso_date(raw) if isinstance(raw, str) else None
     facts = companyfacts.get("facts") if isinstance(companyfacts, dict) else None
     us_gaap = facts.get("us-gaap") if isinstance(facts, dict) else None
     if not isinstance(us_gaap, dict):
