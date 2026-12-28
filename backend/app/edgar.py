@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 from collections import OrderedDict, defaultdict
-from collections.abc import Callable, KeysView
+from collections.abc import Callable, Iterable, KeysView
 from concurrent.futures import Future
 from datetime import date, timedelta
 from pathlib import Path
@@ -432,8 +432,9 @@ def _download_url_to_file(
         raise
 
 
-def _stream_parse_companyfacts(stream: BinaryIO) -> dict[str, Any]:
-    """Stream-parse SEC companyfacts JSON, keeping only tags and entries used."""
+def _parse_companyfacts_events(
+    events: Iterable[tuple[str, Any]],
+) -> dict[str, Any]:
     out: dict[str, Any] = {}
     dei_out: dict[str, Any] = {}
     gaap_out: dict[str, Any] = {}
@@ -467,7 +468,7 @@ def _stream_parse_companyfacts(stream: BinaryIO) -> dict[str, Any]:
     f_filed: Any = None
     f_fy: Any = None
 
-    for event, value in ijson.basic_parse(stream, use_float=True):
+    for event, value in events:
         if event == "start_map":
             depth += 1
             if (
@@ -603,6 +604,19 @@ def _stream_parse_companyfacts(stream: BinaryIO) -> dict[str, Any]:
     }
     out[_LATEST_FILED_KEY] = max_filed.isoformat() if max_filed is not None else None
     return out
+
+
+def _stream_parse_companyfacts(stream: BinaryIO) -> dict[str, Any]:
+    """Stream-parse SEC companyfacts JSON, keeping only tags and entries used."""
+    start_pos = stream.tell() if stream.seekable() else None
+    try:
+        return _parse_companyfacts_events(ijson.basic_parse(stream, use_float=True))
+    except ijson.IncompleteJSONError as exc:
+        if start_pos is None or "integer overflow" not in str(exc).lower():
+            raise
+        stream.seek(start_pos)
+        py_basic_parse = ijson.get_backend("python").basic_parse
+        return _parse_companyfacts_events(py_basic_parse(stream, use_float=True))
 
 
 def _read_disk_cache(cik: str) -> dict[str, Any] | None:
@@ -2376,7 +2390,8 @@ def compose_debt(
       already includes commercial paper; never add both). So when
       ``LongTermDebt`` is present, standard = LongTermDebt + (ShortTermBorrowings
       or CommercialPaper). Otherwise standard = noncurrent + (DebtCurrent if
-      present, else current maturities + (ShortTermBorrowings or CommercialPaper)).
+      present, else current maturities + (ShortTermBorrowings or CommercialPaper),
+      skipping ``ShortTermBorrowings`` when it equals ``LongTermDebtCurrent``).
     * ``supplemental`` is the max of the values present among
       ``ConvertibleLongTermNotesPayable``, ``ConvertibleDebtNoncurrent``,
       ``NotesPayable``, ``SeniorNotes``, ``UnsecuredDebt``,
@@ -2492,7 +2507,13 @@ def compose_debt(
                 if current_mat is not None:
                     parts.append(current_mat)
                 short = _first(year, ("ShortTermBorrowings", "CommercialPaper"))
-                if short is not None:
+                same_as_current = (
+                    _has("LongTermDebtCurrent", year)
+                    and _has("ShortTermBorrowings", year)
+                    and series["LongTermDebtCurrent"][year]
+                    == series["ShortTermBorrowings"][year]
+                )
+                if short is not None and not same_as_current:
                     parts.append(short)
         if not parts:
             return None
