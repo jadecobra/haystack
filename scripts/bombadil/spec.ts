@@ -118,6 +118,9 @@ const navInterrupted = extract((state) => {
   if (typeof action === "object" && "Click" in action) {
     return action.Click.fingerprint.tag.toLowerCase() === "a";
   }
+  if (typeof action === "object" && "Custom" in action) {
+    return action.Custom.name === "navigateToPath";
+  }
   return false;
 });
 
