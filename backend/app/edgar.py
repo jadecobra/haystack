@@ -2381,7 +2381,8 @@ def compose_debt(
       already includes commercial paper; never add both). So when
       ``LongTermDebt`` is present, standard = LongTermDebt + (ShortTermBorrowings
       or CommercialPaper). Otherwise standard = noncurrent + (DebtCurrent if
-      present, else current maturities + (ShortTermBorrowings or CommercialPaper)).
+      present, else current maturities + (ShortTermBorrowings or CommercialPaper),
+      skipping ``ShortTermBorrowings`` when it equals ``LongTermDebtCurrent``).
     * ``supplemental`` is the max of the values present among
       ``ConvertibleLongTermNotesPayable``, ``ConvertibleDebtNoncurrent``,
       ``NotesPayable``, ``SeniorNotes``, ``UnsecuredDebt``,
@@ -2497,7 +2498,13 @@ def compose_debt(
                 if current_mat is not None:
                     parts.append(current_mat)
                 short = _first(year, ("ShortTermBorrowings", "CommercialPaper"))
-                if short is not None:
+                same_as_current = (
+                    _has("LongTermDebtCurrent", year)
+                    and _has("ShortTermBorrowings", year)
+                    and series["LongTermDebtCurrent"][year]
+                    == series["ShortTermBorrowings"][year]
+                )
+                if short is not None and not same_as_current:
                     parts.append(short)
         if not parts:
             return None

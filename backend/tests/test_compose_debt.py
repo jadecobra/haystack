@@ -146,3 +146,53 @@ class TestComposeDebtRealGoldens(unittest.TestCase):
         }
         _years, statements = map_companyfacts_to_statements(payload)
         self.assertEqual(statements[2024]["revenue"], 100.0)
+
+    def test_lite_identical_current_and_short_term_not_double_counted(self):
+        # LITE FY2025-FY2026: LongTermDebtCurrent and ShortTermBorrowings carry
+        # the exact same value with LongTermDebt and DebtCurrent absent.
+        # Omit DebtLongtermAndShorttermCombinedAmount on FY2025 so standard
+        # itself must avoid double-counting.
+        def _fact(fy: int, end: str, filed: str, val: float) -> dict:
+            return {
+                "end": end,
+                "val": val,
+                "fy": fy,
+                "fp": "FY",
+                "form": "10-K",
+                "filed": filed,
+            }
+
+        payload = {
+            "facts": {
+                "us-gaap": _gaap(
+                    LongTermDebtNoncurrent=[
+                        _fact(2025, "2025-06-28", "2025-08-19", 2_562_600_000.0),
+                        _fact(2026, "2026-06-27", "2026-08-17", 40_500_000.0),
+                    ],
+                    LongTermDebtCurrent=[
+                        _fact(2025, "2025-06-28", "2025-08-19", 10_600_000.0),
+                        _fact(2026, "2026-06-27", "2026-08-17", 1_596_900_000.0),
+                    ],
+                    ShortTermBorrowings=[
+                        _fact(2025, "2025-06-28", "2025-08-19", 10_600_000.0),
+                        _fact(2026, "2026-06-27", "2026-08-17", 1_596_900_000.0),
+                    ],
+                    DebtLongtermAndShorttermCombinedAmount=[
+                        _fact(2026, "2026-06-27", "2026-08-17", 1_637_400_000.0),
+                    ],
+                    Liabilities=[
+                        _fact(2025, "2025-06-28", "2025-08-19", 3_084_000_000.0),
+                        _fact(2026, "2026-06-27", "2026-08-17", 2_663_600_000.0),
+                    ],
+                )
+            }
+        }
+        totals, states = compose_debt(payload["facts"]["us-gaap"])
+        self.assertEqual(totals[2025], 2_573_200_000.0)
+        self.assertEqual(totals[2026], 1_637_400_000.0)
+        self.assertEqual(states[2025], "positive")
+        self.assertEqual(states[2026], "positive")
+        _years, statements = map_companyfacts_to_statements(payload)
+        self.assertEqual(statements[2025]["debt"], 2_573_200_000.0)
+        self.assertEqual(statements[2026]["debt"], 1_637_400_000.0)
+        self.assertEqual(statements[2026]["total_liabilities"], 2_663_600_000.0)

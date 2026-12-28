@@ -1215,7 +1215,11 @@ def test_compose_debt_noncurrent_plus_maturities_and_short_term(
     totals, states = compose_debt(_us_gaap(**tags))
     expected_noncurrent = lt_nc if lt_nc is not None else (lt_cap or 0.0)
     expected_current = cur_mat if cur_mat is not None else (cur_cap or 0.0)
-    expected_short = stb if stb is not None else (cp or 0.0)
+    expected_short = (
+        0.0
+        if cur_mat is not None and stb is not None and cur_mat == stb
+        else (stb if stb is not None else (cp or 0.0))
+    )
     expected = expected_noncurrent + expected_current + expected_short
     assert math.isclose(totals[2024], expected, rel_tol=1e-9, abs_tol=1e-9)
     assert states[2024] == "positive"
