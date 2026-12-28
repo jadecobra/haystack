@@ -92,15 +92,35 @@ def evaluate_command(command_line: str) -> dict[str, str]:
     return {"decision": "allow"}
 
 
+def _extract_command(payload: dict[str, object]) -> tuple[str, bool]:
+    tool_input = payload.get("tool_input")
+    if isinstance(tool_input, dict):
+        return str(tool_input.get("command", "")), True
+    tool_call = payload.get("toolCall")
+    if isinstance(tool_call, dict):
+        args = tool_call.get("args")
+        if isinstance(args, dict):
+            return str(args.get("CommandLine", "")), False
+    return "", False
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError:
         print(json.dumps({"decision": "allow"}))
         return 0
-    args = payload.get("toolCall", {}).get("args", {})
-    command_line = args.get("CommandLine", "") if isinstance(args, dict) else ""
-    print(json.dumps(evaluate_command(str(command_line))))
+    if not isinstance(payload, dict):
+        print(json.dumps({"decision": "allow"}))
+        return 0
+    command_line, is_claude_code = _extract_command(payload)
+    result = evaluate_command(command_line)
+    if is_claude_code:
+        if result["decision"] == "deny":
+            print(result["reason"], file=sys.stderr)
+            return 2
+        return 0
+    print(json.dumps(result))
     return 0
 
 

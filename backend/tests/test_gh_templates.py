@@ -428,3 +428,93 @@ class TestGhWrapperGuardHook(unittest.TestCase):
         )
         out = json.loads(res.stdout)
         self.assertEqual(out["decision"], "deny")
+
+    def test_claude_code_cli_contract(self) -> None:
+        deny_payload = json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": "gh pr create --title x --body y"},
+            }
+        )
+        deny_res = subprocess.run(
+            ["python3", str(GUARD_PATH)],
+            input=deny_payload,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(deny_res.returncode, 2)
+        self.assertIn("scripts/bin/gh", deny_res.stderr)
+
+        allow_payload = json.dumps(
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": "./scripts/bin/gh pr create --title x"},
+            }
+        )
+        allow_res = subprocess.run(
+            ["python3", str(GUARD_PATH)],
+            input=allow_payload,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(allow_res.returncode, 0)
+
+    def test_pre_push_hook_checks_branch_against_origin_main(self) -> None:
+        hook_path = ROOT / ".githooks" / "pre-push"
+        checker_path = ROOT / "scripts" / "check_pr_base.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / "scripts").mkdir(parents=True)
+            (repo / "scripts" / "check_pr_base.sh").write_text(
+                checker_path.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (repo / "scripts" / "check_pr_base.sh").chmod(0o755)
+            subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, capture_output=True)
+            (repo / "a.txt").write_text("a\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "a.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "chore: base"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "checkout", "-b", "feat/x"], check=True, capture_output=True)
+            (repo / "b.txt").write_text("b\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "b.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "feat: one"], check=True, capture_output=True)
+            one_sha = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            ok = subprocess.run(
+                [str(hook_path)],
+                input=f"refs/heads/feat/x {one_sha} refs/heads/feat/x {'0' * 40}\n",
+                cwd=repo,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+
+            (repo / "c.txt").write_text("c\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "c.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "feat: two"], check=True, capture_output=True)
+            two_sha = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            bad = subprocess.run(
+                [str(hook_path)],
+                input=f"refs/heads/feat/x {two_sha} refs/heads/feat/x {'0' * 40}\n",
+                cwd=repo,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("2 commits found", bad.stderr)

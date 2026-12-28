@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_dir="$(git rev-parse --show-toplevel)"
+checker="$repo_dir/scripts/check_pr_base.sh"
+zero_sha="0000000000000000000000000000000000000000"
+
+if [ ! -x "$checker" ]; then
+  exit 0
+fi
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  [ -z "${local_sha:-}" ] && continue
+  [ "$local_sha" = "$zero_sha" ] && continue
+  [ "$remote_ref" = "refs/heads/main" ] && continue
+  "$checker" "$repo_dir" main "$local_sha"
+done
