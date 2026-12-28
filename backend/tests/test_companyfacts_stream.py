@@ -234,3 +234,25 @@ def test_read_disk_cache_streams_and_write_preserves_raw(tmp_path: Path, monkeyp
     bad_path = edgar._cache_path("54321")
     bad_path.write_text("{not valid json", encoding="utf-8")
     assert edgar._read_disk_cache("54321") is None
+
+
+def test_stream_handles_integer_overflow_value():
+    payload = _sample_companyfacts()
+    payload["facts"]["dei"]["EntityPublicFloat"]["units"]["USD"].append(
+        {
+            "end": "2019-06-28",
+            "val": 31354367947000000000,
+            "accn": "0001206774-20-001423",
+            "fy": 2019,
+            "fp": "FY",
+            "form": "10-K/A",
+            "filed": "2020-04-29",
+        }
+    )
+
+    streamed = _stream(payload)
+    assert streamed["cik"] == 12345
+    assert "Revenues" in streamed["facts"]["us-gaap"]
+    assert "EntityCommonStockSharesOutstanding" in streamed["facts"]["dei"]
+    assert "EntityPublicFloat" not in streamed["facts"]["dei"]
+    assert edgar.latest_filed(streamed) == date(2025, 6, 15)
