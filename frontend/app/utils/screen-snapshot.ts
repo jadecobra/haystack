@@ -15,11 +15,14 @@ export function isScreenSlug(value: string): value is ScreenSlug {
   return (SCREEN_SLUGS as readonly string[]).includes(value);
 }
 
-async function fetchUpstream(slug: ScreenSlug): Promise<unknown> {
+async function fetchUpstream(
+  slug: ScreenSlug,
+  timeoutMs: number = UPSTREAM_TIMEOUT_MS,
+): Promise<unknown> {
   try {
     const upstream = await fetch(`${backendOrigin()}/screen/${slug}`, {
       cache: "no-store",
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     return upstream.ok ? ((await upstream.json()) as unknown) : null;
   } catch {
@@ -48,8 +51,11 @@ function withStale(payload: unknown, note: string): unknown {
 }
 
 /** Backend snapshot JSON, else the committed seed marked stale, else null. */
-export async function loadScreenPayload(slug: ScreenSlug): Promise<unknown> {
-  const upstream = await fetchUpstream(slug);
+export async function loadScreenPayload(
+  slug: ScreenSlug,
+  options?: { timeoutMs?: number },
+): Promise<unknown> {
+  const upstream = await fetchUpstream(slug, options?.timeoutMs ?? UPSTREAM_TIMEOUT_MS);
   if (upstream !== null) return upstream;
   const seed = await readSeed(slug);
   return seed === null ? null : withStale(seed, "serving last-good snapshot");
