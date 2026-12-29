@@ -13,7 +13,7 @@ import pytest
 from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
-from app import screen, share_classes, sources
+from app import screen, share_classes, sic_peers, sources, sp1500_map, us_taxonomy
 from app.classification import sic_division
 from app.edgar import (
     MATERIAL_INTEREST_PCT_OF_REVENUE,
@@ -3227,3 +3227,337 @@ def test_map_statements_later_cash_tag_fills_only_missing_years(
         RESTRICTED_CASH_TAG in LABELED_CASH_TAGS
         and DISPOSAL_GROUP_CASH_TAG in LABELED_CASH_TAGS
     )
+
+
+_PEER_REVENUE = st.one_of(
+    st.none(),
+    st.just(0.0),
+    st.just(float(sic_peers.MIN_REVENUE) - 1.0),
+    st.just(float(sic_peers.MIN_REVENUE)),
+    st.just(float(sic_peers.MIN_REVENUE) + 1.0),
+    st.just(100_000_000.0),
+    st.just(500_000_000.0),
+    st.floats(
+        min_value=-1e9,
+        max_value=1e12,
+        allow_nan=False,
+        allow_infinity=False,
+    ),
+)
+
+_SIC_POOL = tuple(prefix * 10 + digit for prefix in (737, 491) for digit in (0, 1, 2))
+_GICS_SECTORS = ("Information Technology", "Financials")
+_GICS_SUB_INDUSTRIES = ("Systems Software", "Hardware", "Banks")
+_ICB_SECTORS = ("Information Technology", "Financials", "Miscellaneous")
+_ICB_INDUSTRIES = ("Software", "Banks", "Specialty")
+
+
+@st.composite
+def _peer_graph(
+    draw: st.DrawFn,
+) -> tuple[
+    dict[str, dict[str, Any]],
+    dict[str, us_taxonomy.TaxonomyEntry],
+    dict[str, sp1500_map.Constituent],
+]:
+    tier_mode = draw(st.sampled_from(("mixed", "gics", "icb", "sic")))
+    count = draw(st.integers(min_value=0, max_value=24))
+    companies: dict[str, dict[str, Any]] = {}
+    taxonomy: dict[str, us_taxonomy.TaxonomyEntry] = {}
+    constituents: dict[str, sp1500_map.Constituent] = {}
+
+    for idx in range(count):
+        cik = str(1000 + idx)
+        ticker = f"TK{idx}"
+        co: dict[str, Any] = {"t": ticker, "n": f"Company {idx}"}
+        rev = draw(_PEER_REVENUE)
+        if rev is not None:
+            co["r"] = rev
+        sic = draw(st.one_of(st.none(), st.sampled_from(_SIC_POOL)))
+        if sic is not None:
+            co["s"] = sic
+        companies[cik] = co
+
+        if tier_mode == "gics" or (tier_mode == "mixed" and draw(st.booleans())):
+            constituents[ticker] = sp1500_map.Constituent(
+                ticker=ticker,
+                index=draw(st.sampled_from(sp1500_map.INDEX_IDS)),
+                sector=draw(st.sampled_from(_GICS_SECTORS)),
+                sub_industry=draw(
+                    st.one_of(st.none(), st.just(""), st.sampled_from(_GICS_SUB_INDUSTRIES))
+                ),
+            )
+        if tier_mode == "icb" or (tier_mode == "mixed" and draw(st.booleans())):
+            sector = draw(st.sampled_from(_ICB_SECTORS))
+            taxonomy[ticker] = us_taxonomy.TaxonomyEntry(
+                ticker=ticker,
+                sector=sector,
+                industry=draw(st.sampled_from(_ICB_INDUSTRIES)),
+                raw_sector=sector,
+            )
+
+    return companies, taxonomy, constituents
+
+
+@settings(deadline=None, max_examples=100)
+@given(graph=_peer_graph())
+def test_rank_peers_excludes_self_caps_at_max_peers_and_sorts_by_revenue(
+    graph: tuple[
+        dict[str, dict[str, Any]],
+        dict[str, us_taxonomy.TaxonomyEntry],
+        dict[str, sp1500_map.Constituent],
+    ],
+) -> None:
+    companies, taxonomy, constituents = graph
+    sic_peers.rank_peers(companies, taxonomy=taxonomy, constituents=constituents)
+
+    for cik, co in companies.items():
+        peers = co.get("p") or []
+        assert cik not in peers
+        assert co["t"] not in {companies[peer_cik]["t"] for peer_cik in peers}
+        assert len(peers) == len(set(peers))
+        assert len(peers) <= sic_peers.MAX_PEERS
+        assert all(peer_cik in companies for peer_cik in peers)
+
+        assert all(
+            float(companies[peer_cik]["r"]) >= sic_peers.MIN_REVENUE
+            for peer_cik in peers
+        )
+        sort_keys = [
+            (-float(companies[peer_cik]["r"]), companies[peer_cik].get("t") or "")
+            for peer_cik in peers
+        ]
+        assert sort_keys == sorted(sort_keys)
+
+        if "p" in co:
+            assert co["p"]
+            assert co.get("b") in {"gics", "icb", "icb_sector", "sic", "sic3"}
+            assert "why" not in co
+        else:
+            assert isinstance(co.get("why"), str) and co["why"]
+
+
+_FRAME_CIK = st.one_of(
+    st.integers(min_value=1, max_value=8),
+    st.integers(min_value=1, max_value=8).map(str),
+)
+_FRAME_VAL = st.one_of(
+    st.just(0.0),
+    st.just(100_000.0),
+    st.just(500_000.0),
+    st.floats(
+        min_value=-1e9,
+        max_value=1e12,
+        allow_nan=False,
+        allow_infinity=False,
+    ),
+    st.none(),
+    st.just("bad"),
+)
+
+
+@st.composite
+def _revenue_frames(
+    draw: st.DrawFn,
+) -> dict[int, dict[str, list[dict[str, Any]]]]:
+    years = draw(
+        st.lists(
+            st.integers(min_value=2018, max_value=2026),
+            min_size=0,
+            max_size=5,
+            unique=True,
+        )
+    )
+    frames: dict[int, dict[str, list[dict[str, Any]]]] = {}
+    for year in years:
+        tags = draw(
+            st.lists(
+                st.sampled_from(sic_peers.REVENUE_TAGS),
+                min_size=0,
+                max_size=len(sic_peers.REVENUE_TAGS),
+                unique=True,
+            )
+        )
+        end_opt = st.one_of(
+            st.just("__OMIT__"),
+            st.none(),
+            st.just(""),
+            st.just(f"{year}-06-30"),
+            st.just(f"{year}-12-31"),
+        )
+        tag_map: dict[str, list[dict[str, Any]]] = {}
+        for tag in tags:
+            row_count = draw(st.integers(min_value=0, max_value=6))
+            rows: list[dict[str, Any]] = []
+            for _ in range(row_count):
+                kind = draw(st.sampled_from(("normal", "missing_cik", "missing_val", "bad_cik")))
+                if kind == "missing_cik":
+                    row: dict[str, Any] = {"val": draw(_FRAME_VAL)}
+                elif kind == "missing_val":
+                    row = {"cik": draw(_FRAME_CIK)}
+                elif kind == "bad_cik":
+                    row = {"cik": draw(st.sampled_from((None, "not-a-cik"))), "val": draw(_FRAME_VAL)}
+                else:
+                    row = {"cik": draw(_FRAME_CIK), "val": draw(_FRAME_VAL)}
+                end_val = draw(end_opt)
+                if end_val != "__OMIT__":
+                    row["end"] = end_val
+                rows.append(row)
+            tag_map[tag] = rows
+        frames[year] = tag_map
+    return frames
+
+
+@settings(deadline=None, max_examples=100)
+@given(frames=_revenue_frames())
+def test_latest_revenue_selects_newest_year_and_max_tag(
+    frames: dict[int, dict[str, list[dict[str, Any]]]],
+) -> None:
+    expected_by_cik: dict[int, list[tuple[int, float, str]]] = {}
+    for year, tag_map in frames.items():
+        for rows in tag_map.values():
+            for row in rows:
+                try:
+                    cik = int(row["cik"])
+                    val = float(row["val"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if val > 0:
+                    expected_by_cik.setdefault(cik, []).append(
+                        (year, val, str(row.get("end") or ""))
+                    )
+
+    actual = sic_peers.latest_revenue(frames)
+    assert set(actual) == set(expected_by_cik)
+
+    for cik, entries in expected_by_cik.items():
+        newest_year = max(year for year, _, _ in entries)
+        newest_entries = [(val, end) for year, val, end in entries if year == newest_year]
+        max_val = max(val for val, _ in newest_entries)
+        valid_ends = {end for val, end in newest_entries if val == max_val}
+        rev, year, end = actual[cik]
+        assert year == newest_year
+        assert rev == max_val
+        assert end in valid_ends
+
+
+_SP1500_TICKERS = ("AAPL", "MSFT", "BRK.B", "COLM", "WAL", "UAA", "PRK", "AAMI")
+_SP1500_SECTORS = ("Information Technology", "Financials", "Consumer Discretionary", "Energy")
+_SP1500_SUBS = ("", "Systems Software", "Regional Banks", "Apparel")
+_BUILD_DATE = st.dates(min_value=date(2000, 1, 1), max_value=date(2035, 12, 31))
+_META_VALUE = st.one_of(st.none(), st.booleans(), st.integers(), st.text(max_size=20))
+
+
+@st.composite
+def _sp1500_rows_by_index(
+    draw: st.DrawFn,
+) -> dict[sp1500_map.IndexId, list[sp1500_map.ConstituentRow]]:
+    rows_by_index: dict[sp1500_map.IndexId, list[sp1500_map.ConstituentRow]] = {}
+    for index_id in sp1500_map.INDEX_IDS:
+        rows_by_index[index_id] = draw(
+            st.lists(
+                st.builds(
+                    sp1500_map.ConstituentRow,
+                    ticker=st.sampled_from(_SP1500_TICKERS),
+                    name=st.text(max_size=20),
+                    sector=st.sampled_from(_SP1500_SECTORS),
+                    sub_industry=st.sampled_from(_SP1500_SUBS),
+                ),
+                min_size=0,
+                max_size=6,
+            )
+        )
+    return rows_by_index
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    rows_by_index=_sp1500_rows_by_index(),
+    date_a=_BUILD_DATE,
+    date_b=_BUILD_DATE,
+    note=st.text(max_size=40),
+    schema_version=st.integers(min_value=1, max_value=10),
+    sources_map=st.dictionaries(
+        st.text(min_size=1, max_size=8), st.text(max_size=25), max_size=4
+    ),
+    extra_meta=st.dictionaries(
+        st.text(min_size=1, max_size=12).filter(lambda k: k != "constituents"),
+        _META_VALUE,
+        max_size=5,
+    ),
+)
+def test_sp1500_map_diff_summary_ignores_metadata_and_date(
+    rows_by_index: dict[sp1500_map.IndexId, list[sp1500_map.ConstituentRow]],
+    date_a: date,
+    date_b: date,
+    note: str,
+    schema_version: int,
+    sources_map: dict[str, str],
+    extra_meta: dict[str, Any],
+) -> None:
+    old, _ = sp1500_map.build_map(rows_by_index, date_a.isoformat())
+    new, _ = sp1500_map.build_map(rows_by_index, date_b.isoformat())
+    new = {
+        **new,
+        "note": note,
+        "schema_version": schema_version,
+        "sources": sources_map,
+        **extra_meta,
+    }
+    assert sp1500_map.diff_summary(old, new) == []
+
+
+_TAXONOMY_SYMBOLS = ("AAPL", "MSFT", "CRWV", "SOFI", "BRK/B", "o", "  xyz ", "")
+_TAXONOMY_SECTORS = (*us_taxonomy.ICB_SECTOR_TO_GICS, "Miscellaneous", "Custom", "")
+_TAXONOMY_INDUSTRIES = ("Software", "Banks", "Oil & Gas", "   ", "")
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    rows=st.lists(
+        st.fixed_dictionaries(
+            {
+                "symbol": st.sampled_from(_TAXONOMY_SYMBOLS),
+                "sector": st.sampled_from(_TAXONOMY_SECTORS),
+                "industry": st.sampled_from(_TAXONOMY_INDUSTRIES),
+                "name": st.text(max_size=20),
+            }
+        ),
+        min_size=0,
+        max_size=12,
+    ),
+    date_a=_BUILD_DATE,
+    date_b=_BUILD_DATE,
+    note=st.text(max_size=40),
+    source=st.text(max_size=40),
+    schema_version=st.integers(min_value=1, max_value=10),
+    sector_map=st.dictionaries(
+        st.text(min_size=1, max_size=12), st.text(max_size=20), max_size=5
+    ),
+    extra_meta=st.dictionaries(
+        st.text(min_size=1, max_size=12).filter(lambda k: k != "tickers"),
+        _META_VALUE,
+        max_size=5,
+    ),
+)
+def test_us_taxonomy_diff_summary_ignores_metadata_and_date(
+    rows: list[dict[str, str]],
+    date_a: date,
+    date_b: date,
+    note: str,
+    source: str,
+    schema_version: int,
+    sector_map: dict[str, str],
+    extra_meta: dict[str, Any],
+) -> None:
+    old = us_taxonomy.build_taxonomy(rows, date_a.isoformat(), min_rows=0)
+    new = us_taxonomy.build_taxonomy(rows, date_b.isoformat(), min_rows=0)
+    new = {
+        **new,
+        "note": note,
+        "source": source,
+        "schema_version": schema_version,
+        "sector_map": sector_map,
+        **extra_meta,
+    }
+    assert us_taxonomy.diff_summary(old, new) == []
