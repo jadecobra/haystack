@@ -96,7 +96,7 @@ export function NewsletterSignup({ source, className }: NewsletterSignupProps) {
         LongMuch newsletter
       </h2>
       <p className="mt-1 text-sm text-muted">
-        Get occasional notes on annual 10-K metrics and owner earnings.
+        Get a weekly breakdown of one stock ticker.
       </p>
 
       {status === "success" ? (
