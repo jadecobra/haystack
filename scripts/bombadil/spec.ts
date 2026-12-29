@@ -1171,11 +1171,31 @@ export const coverageActions = weighted([
   [1, scroll.when(() => currentPathname.current === "/")],
 ]);
 
+const EXPECTED_NEWSLETTER_ERROR_MESSAGES = new Set([
+  "Enter a valid email address.",
+  "Could not save your email right now. Try again later.",
+]);
+
+function isExpectedNewsletterErrorAlert(el: Element, text: string): boolean {
+  const testId = el.getAttribute("data-testid") ?? "";
+  return (
+    /^newsletter-error-(?:footer|ticker)$/.test(testId) &&
+    EXPECTED_NEWSLETTER_ERROR_MESSAGES.has(text)
+  );
+}
+
 function readVisibleAlerts(doc: Document, win: Window): string[] {
   return Array.from(doc.querySelectorAll('p[role="alert"]'))
     .filter((alert) => isVisible(win, alert))
-    .map((alert) => (alert.textContent ?? "").trim())
-    .filter((text) => text.length > 0);
+    .map((alert) => ({
+      el: alert,
+      text: (alert.textContent ?? "").trim(),
+    }))
+    .filter(
+      ({ el, text }) =>
+        text.length > 0 && !isExpectedNewsletterErrorAlert(el, text),
+    )
+    .map(({ text }) => text);
 }
 
 function isAgedStaleSnapshotAlert(text: string): boolean {
