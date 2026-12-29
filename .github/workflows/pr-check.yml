@@ -1,0 +1,45 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-template:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Validate PR body and title
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          tmp_body="$(mktemp)"
+          trap 'rm -f "$tmp_body"' EXIT
+          printf '%s' "$PR_BODY" >"$tmp_body"
+          python3 scripts/gh_template_check.py \
+            --kind pr \
+            --body-file "$tmp_body" \
+            --title "$PR_TITLE" \
+            --branch "$PR_BRANCH"
+      - name: Report commit count
+        env:
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          echo "PR commit count: $PR_COMMITS"
+          if [ "$PR_COMMITS" -gt 1 ]; then
+            echo "::warning::PR has $PR_COMMITS commits; confirm multi-commit history is intentional."
+          fi
