@@ -556,6 +556,79 @@ export const sectorsGroupTopTickerMatches = always(() => {
   });
 });
 
+const clickedSectorWidenPathname = extract((state) => {
+  const action = state.lastAction;
+  if (!action || typeof action !== "object" || !("Click" in action)) {
+    return null;
+  }
+  const fp = action.Click.fingerprint;
+  if (
+    fp.tag.toLowerCase() !== "a" ||
+    fp.testId !== "sector-widen-link" ||
+    !fp.href
+  ) {
+    return null;
+  }
+  const sameOrigin = resolveSameOriginPath(fp.href, state.window);
+  return sameOrigin ? hrefPathname(sameOrigin) : null;
+});
+
+const tickerSectorWidenState = extract((state) => {
+  const doc = state.document;
+  const win = state.window;
+  const sectorTable = doc.querySelector('[data-testid="sector-table"]');
+  if (!sectorTable || !isVisible(win, sectorTable)) {
+    return {
+      hasSubIndustryOpen: false,
+      hasValidWidenLink: false,
+    };
+  }
+  const level = sectorTable.getAttribute("data-level");
+  const toggle = sectorTable.querySelector('[data-testid="section-toggle"]');
+  const isOpen =
+    toggle !== null && toggle.getAttribute("aria-expanded") === "true";
+  if (level !== "sub_industry" || !isOpen) {
+    return {
+      hasSubIndustryOpen: false,
+      hasValidWidenLink: false,
+    };
+  }
+  const widenLink = sectorTable.querySelector('[data-testid="sector-widen-link"]');
+  const sameOrigin =
+    widenLink && isVisible(win, widenLink)
+      ? resolveSameOriginPath(widenLink.getAttribute("href"), win)
+      : null;
+  const widenPathname = sameOrigin ? hrefPathname(sameOrigin) : null;
+  return {
+    hasSubIndustryOpen: true,
+    hasValidWidenLink:
+      widenPathname !== null && widenPathname.startsWith("/sector/"),
+  };
+});
+
+export const tickerSectorWidenLinkNavigatesToSector = always(() => {
+  const onReadyTicker =
+    tickerSegment.current !== null &&
+    !isTickerLoading.current &&
+    hasMetricTable.current;
+  if (onReadyTicker) {
+    const s = tickerSectorWidenState.current;
+    if (s.hasSubIndustryOpen && !s.hasValidWidenLink) {
+      return false;
+    }
+  }
+  const target = clickedSectorWidenPathname.current;
+  if (!target) return true;
+  if (!target.startsWith("/sector/")) return false;
+  return now(() => currentPathname.current === target).or(
+    next(
+      eventually(
+        () => currentPathname.current === target || navInterrupted.current,
+      ).within(5, "seconds"),
+    ),
+  );
+});
+
 const onSectorSlugRoute = extract((state) => {
   const pathname = readLocation(state.window)?.pathname ?? null;
   return pathname !== null && pathname.startsWith("/sector/");
@@ -890,6 +963,7 @@ function linkClicksByTestId(testId: string) {
 
 const sectorGroupClicks = linkClicksByTestId("sector-top-group-link");
 const sectorTickerClicks = linkClicksByTestId("sector-top-ticker-link");
+const sectorWidenClicks = linkClicksByTestId("sector-widen-link");
 
 const backtestYearActions = actions(() => {
   if (currentPathname.current !== "/backtest") return [];
@@ -1021,6 +1095,7 @@ const sectorInfoTechDebtNoneActions = actions(() => [
 ]).when(
   () =>
     !isAnyRouteWaiting() &&
+    tickerSegment.current === null &&
     currentPath.current !== "/sector/information-technology?debt=none",
 );
 
@@ -1029,7 +1104,12 @@ const sectorFinancialsActions = actions(() => [
 ]).when(
   () =>
     !isAnyRouteWaiting() &&
+    tickerSegment.current === null &&
     currentPathname.current !== "/sector/financials",
+);
+
+const tickerAaplActions = actions(() => [navigateToPath("/AAPL")]).when(
+  () => !isAnyRouteWaiting() && tickerSegment.current === null,
 );
 
 const narrowViewportAction = actions(() => [
@@ -1069,6 +1149,16 @@ export const coverageActions = weighted([
         !sectorsPageState.current.isLoading,
     ),
   ],
+  [
+    30,
+    sectorWidenClicks.when(
+      () =>
+        tickerSegment.current !== null &&
+        !isTickerLoading.current &&
+        hasMetricTable.current,
+    ),
+  ],
+  [8, tickerAaplActions],
   [10, sectorInfoTechDebtNoneActions],
   [10, sectorFinancialsActions],
   [10, backtestYearActions],
