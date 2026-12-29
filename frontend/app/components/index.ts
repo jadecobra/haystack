@@ -12,6 +12,11 @@ export type {
 } from "./data-table";
 export { Input } from "./input";
 export type { InputProps } from "./input";
+export { NewsletterSignup } from "./newsletter-signup";
+export type {
+  NewsletterSignupProps,
+  NewsletterSignupSource,
+} from "./newsletter-signup";
 export { PageShell } from "./page-shell";
 export type { PageShellProps } from "./page-shell";
 export { TextLink } from "./text-link";
