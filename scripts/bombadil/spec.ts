@@ -365,6 +365,8 @@ type SectorTopPair = {
   ticker: string;
 };
 
+const TICKER_HREF_RE = /^\/[A-Z0-9.-]+$/;
+
 const sectorsPageState = extract((state) => {
   const doc = state.document;
   const win = state.window;
@@ -388,7 +390,21 @@ const sectorsPageState = extract((state) => {
   const groupCount = Array.from(
     doc.querySelectorAll('[data-testid="sector-top-group-link"]'),
   ).filter((el) => isVisible(win, el)).length;
-  return { isLoading, groupCount, pairs };
+  const visibleTickerLinks = Array.from(
+    doc.querySelectorAll('[data-testid="sector-top-ticker-link"]'),
+  ).filter((el) => isVisible(win, el));
+  const tickerLinkCount = visibleTickerLinks.length;
+  const allTickerHrefsValid = visibleTickerLinks.every((el) => {
+    const href = el.getAttribute("href");
+    return href !== null && TICKER_HREF_RE.test(href);
+  });
+  return {
+    isLoading,
+    groupCount,
+    pairs,
+    tickerLinkCount,
+    allTickerHrefsValid,
+  };
 });
 
 const sectorDetailState = extract((state) => {
@@ -425,7 +441,13 @@ const clickedSectorTopGroupHref = extract((state) => {
 
 export const sectorsPageHasElevenGroupLinks = onRoute("/sectors", () => {
   const s = sectorsPageState.current;
-  return !s.isLoading && s.groupCount === 11 && s.pairs.length === 11;
+  return (
+    !s.isLoading &&
+    s.groupCount === 11 &&
+    s.pairs.length === 11 &&
+    s.tickerLinkCount === 11 &&
+    s.allTickerHrefsValid
+  );
 });
 
 export const sectorsGroupTopTickerMatches = always(() => {
@@ -771,19 +793,22 @@ const screenRouteClicks = linkClicksFor(new Set(["/screen"]));
 const sectorsRouteClicks = linkClicksFor(new Set(["/sectors"]));
 const backtestRouteClicks = linkClicksFor(new Set(["/backtest"]));
 
-const sectorGroupClicks = clicks.filter((action) => {
-  if (
-    typeof action !== "object" ||
-    action === null ||
-    !("Click" in action)
-  ) {
-    return false;
-  }
-  const fp = action.Click.fingerprint;
-  return (
-    fp.tag.toLowerCase() === "a" && fp.testId === "sector-top-group-link"
-  );
-});
+function linkClicksByTestId(testId: string) {
+  return clicks.filter((action) => {
+    if (
+      typeof action !== "object" ||
+      action === null ||
+      !("Click" in action)
+    ) {
+      return false;
+    }
+    const fp = action.Click.fingerprint;
+    return fp.tag.toLowerCase() === "a" && fp.testId === testId;
+  });
+}
+
+const sectorGroupClicks = linkClicksByTestId("sector-top-group-link");
+const sectorTickerClicks = linkClicksByTestId("sector-top-ticker-link");
 
 const backtestYearActions = actions(() => {
   if (currentPathname.current !== "/backtest") return [];
@@ -955,6 +980,14 @@ export const coverageActions = weighted([
   [16, peerSortActions],
   [4, docsAndLogoClicks],
   [4, sectorGroupClicks],
+  [
+    4,
+    sectorTickerClicks.when(
+      () =>
+        currentPathname.current === "/sectors" &&
+        !sectorsPageState.current.isLoading,
+    ),
+  ],
   [10, sectorInfoTechDebtNoneActions],
   [10, sectorFinancialsActions],
   [10, backtestYearActions],
