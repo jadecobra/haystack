@@ -60,6 +60,30 @@ const hasAllDashTable = extract((state) => {
 
 export const noAllDashTable = always(() => !hasAllDashTable.current);
 
+const imageLoadState = extract((state) => {
+  const images = Array.from(state.document.querySelectorAll("img")).filter(
+    (img) => isVisible(state.window, img),
+  );
+  return {
+    pending: images.some((img) => !img.complete),
+    broken: images.some((img) => img.complete && img.naturalWidth === 0),
+  };
+});
+
+export const noBrokenImages = always(() => {
+  const s = imageLoadState.current;
+  if (s.broken) return false;
+  if (!s.pending) return true;
+  const pathname = currentPathname.current;
+  return next(
+    eventually(() => {
+      const curr = imageLoadState.current;
+      if (curr.broken) return false;
+      return currentPathname.current !== pathname || !curr.pending;
+    }).within(5, "seconds"),
+  );
+});
+
 type WindowLocation = {
   origin: string;
   pathname: string;
@@ -168,6 +192,14 @@ const tickerInputVisible = extract((state) => {
   return input !== null && isVisible(state.window, input);
 });
 
+const analyzeButtonVisible = extract((state) =>
+  Array.from(state.document.querySelectorAll("button")).some(
+    (button) =>
+      isVisible(state.window, button) &&
+      (button.textContent ?? "").trim() === "Analyze",
+  ),
+);
+
 const homeHasTable = extract((state) =>
   Array.from(state.document.querySelectorAll("table")).some((table) =>
     isVisible(state.window, table),
@@ -176,7 +208,10 @@ const homeHasTable = extract((state) =>
 
 export const homeShowsSearchWithoutTable = onRoute(
   "/",
-  () => tickerInputVisible.current && !homeHasTable.current,
+  () =>
+    tickerInputVisible.current &&
+    analyzeButtonVisible.current &&
+    !homeHasTable.current,
 );
 
 const homeSiteNavState = extract((state) => {
@@ -962,13 +997,57 @@ export const coverageActions = weighted([
   [1, scroll.when(() => currentPathname.current === "/")],
 ]);
 
-const hasErrorAlert = extract((state) =>
-  Array.from(state.document.querySelectorAll('p[role="alert"]')).some(
-    (alert) =>
-      isVisible(state.window, alert) &&
-      (alert.textContent ?? "").trim().length > 0,
-  ),
+function readVisibleAlerts(doc: Document, win: Window): string[] {
+  return Array.from(doc.querySelectorAll('p[role="alert"]'))
+    .filter((alert) => isVisible(win, alert))
+    .map((alert) => (alert.textContent ?? "").trim())
+    .filter((text) => text.length > 0);
+}
+
+function isAgedStaleSnapshotAlert(text: string): boolean {
+  return /^Stale snapshot\.?$/.test(text.trim());
+}
+
+function isExpectedTickerErrorAlert(text: string): boolean {
+  return /find that ticker|check the symbol|invalid ticker|annual 10-k data is not available/i.test(
+    text,
+  );
+}
+
+function rawTickerSegment(win: Window | null | undefined): string | null {
+  const pathname = readLocation(win)?.pathname ?? null;
+  if (
+    !pathname ||
+    RESERVED_PATHS.has(pathname) ||
+    pathname.startsWith("/sector/")
+  ) {
+    return null;
+  }
+  const trimmed = pathname.replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("/")) return null;
+  return trimmed;
+}
+
+const hasErrorAlert = extract(
+  (state) => readVisibleAlerts(state.document, state.window).length > 0,
 );
+
+const hasUnexpectedAlert = extract((state) => {
+  const alerts = readVisibleAlerts(state.document, state.window);
+  if (alerts.length === 0) return false;
+  const pathname = readLocation(state.window)?.pathname ?? null;
+  if (pathname === "/screen") {
+    return alerts.some((text) => !isAgedStaleSnapshotAlert(text));
+  }
+  const rawSeg = rawTickerSegment(state.window);
+  if (rawSeg !== null) {
+    if (normalizeTickerSegment(rawSeg) === null) return false;
+    return alerts.some((text) => !isExpectedTickerErrorAlert(text));
+  }
+  return true;
+});
+
+export const noUnexpectedAlert = always(() => !hasUnexpectedAlert.current);
 
 const hasMetricTable = extract((state) => {
   const expandAll = Array.from(
@@ -981,14 +1060,8 @@ const hasMetricTable = extract((state) => {
 });
 
 const tickerSegment = extract((state) => {
-  const loc = readLocation(state.window);
-  if (!loc) return null;
-  const { pathname } = loc;
-  if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
-    return null;
-  }
-  const trimmed = pathname.replace(/^\/+/, "");
-  if (!trimmed || trimmed.includes("/")) return null;
+  const trimmed = rawTickerSegment(state.window);
+  if (!trimmed) return null;
   try {
     return decodeURIComponent(trimmed);
   } catch {
@@ -997,15 +1070,8 @@ const tickerSegment = extract((state) => {
 });
 
 const isInvalidTickerSegment = extract((state) => {
-  const loc = readLocation(state.window);
-  if (!loc) return false;
-  const { pathname } = loc;
-  if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
-    return false;
-  }
-  const trimmed = pathname.replace(/^\/+/, "");
-  if (!trimmed || trimmed.includes("/")) return false;
-  return normalizeTickerSegment(trimmed) === null;
+  const trimmed = rawTickerSegment(state.window);
+  return trimmed !== null && normalizeTickerSegment(trimmed) === null;
 });
 
 export const tickerPageHasTableOrError = always(() => {
