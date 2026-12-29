@@ -32,6 +32,51 @@ const horizontalOverflow = extract((state) => {
 
 export const noHorizontalOverflow = always(() => !horizontalOverflow.current);
 
+function isInsideHorizontalScroller(win: Window, el: Element): boolean {
+  let ancestor = el.parentElement;
+  while (ancestor) {
+    const style = win.getComputedStyle(ancestor);
+    const scrolls =
+      style.overflowX === "auto" || style.overflowX === "scroll";
+    if (
+      scrolls &&
+      ancestor.clientWidth > 0 &&
+      ancestor.scrollWidth > ancestor.clientWidth + 8
+    ) {
+      return true;
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return false;
+}
+
+const mobileClippedOverflow = extract((state) => {
+  const win = state.window;
+  const doc = state.document;
+  if (win.innerWidth > 390) return false;
+  const nodes: Array<Element | null> = [
+    doc.documentElement,
+    doc.body,
+    ...Array.from(doc.querySelectorAll("body *")),
+  ];
+  for (const el of nodes) {
+    if (!el) continue;
+    const style = win.getComputedStyle(el);
+    const hides = style.overflowX === "hidden" || style.overflowX === "clip";
+    if (!hides && el !== doc.documentElement && el !== doc.body) continue;
+    if (el.clientWidth < 8) continue;
+    if (el.classList.contains("sr-only")) continue;
+    if (el.scrollWidth <= el.clientWidth + 8) continue;
+    if (isInsideHorizontalScroller(win, el)) continue;
+    return true;
+  }
+  return false;
+});
+
+export const noMobileClippedOverflow = always(
+  () => !mobileClippedOverflow.current,
+);
+
 const hasNextErrorBadge = extract(
   (state) =>
     state.document.querySelector("nextjs-portal, [data-nextjs-dialog]") !==
@@ -365,6 +410,8 @@ type SectorTopPair = {
   ticker: string;
 };
 
+const TICKER_HREF_RE = /^\/[A-Z0-9.-]+$/;
+
 const sectorsPageState = extract((state) => {
   const doc = state.document;
   const win = state.window;
@@ -388,7 +435,21 @@ const sectorsPageState = extract((state) => {
   const groupCount = Array.from(
     doc.querySelectorAll('[data-testid="sector-top-group-link"]'),
   ).filter((el) => isVisible(win, el)).length;
-  return { isLoading, groupCount, pairs };
+  const visibleTickerLinks = Array.from(
+    doc.querySelectorAll('[data-testid="sector-top-ticker-link"]'),
+  ).filter((el) => isVisible(win, el));
+  const tickerLinkCount = visibleTickerLinks.length;
+  const allTickerHrefsValid = visibleTickerLinks.every((el) => {
+    const href = el.getAttribute("href");
+    return href !== null && TICKER_HREF_RE.test(href);
+  });
+  return {
+    isLoading,
+    groupCount,
+    pairs,
+    tickerLinkCount,
+    allTickerHrefsValid,
+  };
 });
 
 const sectorDetailState = extract((state) => {
@@ -425,7 +486,13 @@ const clickedSectorTopGroupHref = extract((state) => {
 
 export const sectorsPageHasElevenGroupLinks = onRoute("/sectors", () => {
   const s = sectorsPageState.current;
-  return !s.isLoading && s.groupCount === 11 && s.pairs.length === 11;
+  return (
+    !s.isLoading &&
+    s.groupCount === 11 &&
+    s.pairs.length === 11 &&
+    s.tickerLinkCount === 11 &&
+    s.allTickerHrefsValid
+  );
 });
 
 export const sectorsGroupTopTickerMatches = always(() => {
@@ -844,31 +911,23 @@ const screenRouteClicks = linkClicksFor(new Set(["/screen"]));
 const sectorsRouteClicks = linkClicksFor(new Set(["/sectors"]));
 const backtestRouteClicks = linkClicksFor(new Set(["/backtest"]));
 
-const sectorGroupClicks = clicks.filter((action) => {
-  if (
-    typeof action !== "object" ||
-    action === null ||
-    !("Click" in action)
-  ) {
-    return false;
-  }
-  const fp = action.Click.fingerprint;
-  return (
-    fp.tag.toLowerCase() === "a" && fp.testId === "sector-top-group-link"
-  );
-});
+function linkClicksByTestId(testId: string) {
+  return clicks.filter((action) => {
+    if (
+      typeof action !== "object" ||
+      action === null ||
+      !("Click" in action)
+    ) {
+      return false;
+    }
+    const fp = action.Click.fingerprint;
+    return fp.tag.toLowerCase() === "a" && fp.testId === testId;
+  });
+}
 
-const sectorWidenClicks = clicks.filter((action) => {
-  if (
-    typeof action !== "object" ||
-    action === null ||
-    !("Click" in action)
-  ) {
-    return false;
-  }
-  const fp = action.Click.fingerprint;
-  return fp.tag.toLowerCase() === "a" && fp.testId === "sector-widen-link";
-});
+const sectorGroupClicks = linkClicksByTestId("sector-top-group-link");
+const sectorTickerClicks = linkClicksByTestId("sector-top-ticker-link");
+const sectorWidenClicks = linkClicksByTestId("sector-widen-link");
 
 const backtestYearActions = actions(() => {
   if (currentPathname.current !== "/backtest") return [];
@@ -1046,6 +1105,14 @@ export const coverageActions = weighted([
   [16, peerSortActions],
   [4, docsAndLogoClicks],
   [4, sectorGroupClicks],
+  [
+    4,
+    sectorTickerClicks.when(
+      () =>
+        currentPathname.current === "/sectors" &&
+        !sectorsPageState.current.isLoading,
+    ),
+  ],
   [
     30,
     sectorWidenClicks.when(
