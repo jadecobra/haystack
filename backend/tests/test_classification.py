@@ -350,6 +350,33 @@ class TestAnalyzeClassificationContract(unittest.TestCase):
         mock_resolve.assert_not_called()
         mock_sic.assert_not_called()
 
+    def test_fixture_unknown_ticker_env_rejects_without_edgar(self):
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "HAYSTACK_PREFER_FIXTURE": "1",
+                    "HAYSTACK_FIXTURE_UNKNOWN_TICKERS": "ZZZZQ",
+                },
+            ),
+            mock.patch(
+                "app.edgar.resolve_cik",
+                side_effect=AssertionError("resolve_cik called in fixture mode"),
+            ) as mock_resolve,
+            mock.patch(
+                "app.edgar.statements_for_ticker",
+                side_effect=AssertionError("statements_for_ticker called in fixture mode"),
+            ) as mock_statements,
+        ):
+            response = self.client.get("/analyze/ZZZZQ")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["detail"],
+            "unknown ticker / no CIK for ZZZZQ",
+        )
+        mock_resolve.assert_not_called()
+        mock_statements.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

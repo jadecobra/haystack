@@ -1112,6 +1112,10 @@ const tickerAaplActions = actions(() => [navigateToPath("/AAPL")]).when(
   () => !isAnyRouteWaiting() && tickerSegment.current === null,
 );
 
+const tickerUnknownActions = actions(() => [navigateToPath("/ZZZZQ")]).when(
+  () => !isAnyRouteWaiting() && tickerSegment.current === null,
+);
+
 const narrowViewportAction = actions(() => [
   { SetViewport: { width: 390, height: 844 } },
 ]);
@@ -1159,6 +1163,7 @@ export const coverageActions = weighted([
     ),
   ],
   [8, tickerAaplActions],
+  [8, tickerUnknownActions],
   [10, sectorInfoTechDebtNoneActions],
   [10, sectorFinancialsActions],
   [10, backtestYearActions],
@@ -1258,6 +1263,20 @@ export const tickerPageHasTableOrError = always(() => {
     ),
   );
 });
+
+const hasUnknownTickerAlert = extract((state) =>
+  readVisibleAlerts(state.document, state.window).some((text) =>
+    /find that ticker|check the symbol/i.test(text),
+  ),
+);
+
+export const unknownTickerShowsAlertNotTable = onRoute(
+  "/ZZZZQ",
+  () =>
+    !isTickerLoading.current &&
+    hasUnknownTickerAlert.current &&
+    !hasMetricTable.current,
+);
 
 export const invalidTickerShowsErrorNotTable = always(() => {
   const pathname = currentPathname.current;

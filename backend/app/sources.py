@@ -36,6 +36,11 @@ def _env_force_fixture() -> bool:
     }
 
 
+def _env_fixture_unknown_tickers() -> frozenset[str]:
+    raw = os.environ.get("HAYSTACK_FIXTURE_UNKNOWN_TICKERS", "")
+    return frozenset(t.strip().upper() for t in raw.split(",") if t.strip())
+
+
 def _fixture_dgs30_meta(treasury: dict[int, float]) -> tuple[float | None, str | None]:
     if not treasury:
         return None, None
@@ -153,6 +158,8 @@ def analyze(
     t0 = time.perf_counter()
     use_fixture = prefer_fixture or _env_force_fixture()
     if use_fixture:
+        if ticker in _env_fixture_unknown_tickers():
+            raise ValueError(f"unknown ticker / no CIK for {ticker}")
         years, fixture_statements, treasury = fixture.statements_for(ticker)
         fixture_prev_close = 100.0
         rows = build_table(years, fixture_statements, treasury, previous_close=fixture_prev_close)

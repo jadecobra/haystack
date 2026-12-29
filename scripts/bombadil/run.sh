@@ -63,6 +63,7 @@ process_group_spawn \
   "$out_dir/backend.log" \
   env \
   HAYSTACK_PREFER_FIXTURE=1 \
+  HAYSTACK_FIXTURE_UNKNOWN_TICKERS=ZZZZQ \
   HTTP_PROXY="$proxy_url" \
   HTTPS_PROXY="$proxy_url" \
   ALL_PROXY="$proxy_url" \
