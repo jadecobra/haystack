@@ -32,6 +32,52 @@ const horizontalOverflow = extract((state) => {
 
 export const noHorizontalOverflow = always(() => !horizontalOverflow.current);
 
+function isInsideHorizontalScroller(win: Window, el: Element): boolean {
+  let ancestor = el.parentElement;
+  while (ancestor) {
+    const style = win.getComputedStyle(ancestor);
+    const scrolls =
+      style.overflowX === "auto" || style.overflowX === "scroll";
+    if (
+      scrolls &&
+      ancestor.clientWidth > 0 &&
+      ancestor.scrollWidth > ancestor.clientWidth + 8
+    ) {
+      return true;
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return false;
+}
+
+const mobileClippedOverflow = extract((state) => {
+  const win = state.window;
+  const doc = state.document;
+  if (win.innerWidth > 390) return false;
+  const nodes: Array<Element | null> = [
+    doc.documentElement,
+    doc.body,
+    ...Array.from(doc.querySelectorAll("body *")),
+  ];
+  for (const el of nodes) {
+    if (!el) continue;
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") continue;
+    const style = win.getComputedStyle(el);
+    const hides = style.overflowX === "hidden" || style.overflowX === "clip";
+    if (!hides && el !== doc.documentElement && el !== doc.body) continue;
+    if (el.clientWidth < 8) continue;
+    if (el.classList.contains("sr-only")) continue;
+    if (el.scrollWidth <= el.clientWidth + 8) continue;
+    if (isInsideHorizontalScroller(win, el)) continue;
+    return true;
+  }
+  return false;
+});
+
+export const noMobileClippedOverflow = always(
+  () => !mobileClippedOverflow.current,
+);
+
 const hasNextErrorBadge = extract(
   (state) =>
     state.document.querySelector("nextjs-portal, [data-nextjs-dialog]") !==
@@ -59,6 +105,30 @@ const hasAllDashTable = extract((state) => {
 });
 
 export const noAllDashTable = always(() => !hasAllDashTable.current);
+
+const imageLoadState = extract((state) => {
+  const images = Array.from(state.document.querySelectorAll("img")).filter(
+    (img) => isVisible(state.window, img),
+  );
+  return {
+    pending: images.some((img) => !img.complete),
+    broken: images.some((img) => img.complete && img.naturalWidth === 0),
+  };
+});
+
+export const noBrokenImages = always(() => {
+  const s = imageLoadState.current;
+  if (s.broken) return false;
+  if (!s.pending) return true;
+  const pathname = currentPathname.current;
+  return next(
+    eventually(() => {
+      const curr = imageLoadState.current;
+      if (curr.broken) return false;
+      return currentPathname.current !== pathname || !curr.pending;
+    }).within(5, "seconds"),
+  );
+});
 
 type WindowLocation = {
   origin: string;
@@ -168,6 +238,14 @@ const tickerInputVisible = extract((state) => {
   return input !== null && isVisible(state.window, input);
 });
 
+const analyzeButtonVisible = extract((state) =>
+  Array.from(state.document.querySelectorAll("button")).some(
+    (button) =>
+      isVisible(state.window, button) &&
+      (button.textContent ?? "").trim() === "Analyze",
+  ),
+);
+
 const homeHasTable = extract((state) =>
   Array.from(state.document.querySelectorAll("table")).some((table) =>
     isVisible(state.window, table),
@@ -176,7 +254,10 @@ const homeHasTable = extract((state) =>
 
 export const homeShowsSearchWithoutTable = onRoute(
   "/",
-  () => tickerInputVisible.current && !homeHasTable.current,
+  () =>
+    tickerInputVisible.current &&
+    analyzeButtonVisible.current &&
+    !homeHasTable.current,
 );
 
 const homeSiteNavState = extract((state) => {
@@ -365,6 +446,8 @@ type SectorTopPair = {
   ticker: string;
 };
 
+const TICKER_HREF_RE = /^\/[A-Z0-9.-]+$/;
+
 const sectorsPageState = extract((state) => {
   const doc = state.document;
   const win = state.window;
@@ -388,7 +471,21 @@ const sectorsPageState = extract((state) => {
   const groupCount = Array.from(
     doc.querySelectorAll('[data-testid="sector-top-group-link"]'),
   ).filter((el) => isVisible(win, el)).length;
-  return { isLoading, groupCount, pairs };
+  const visibleTickerLinks = Array.from(
+    doc.querySelectorAll('[data-testid="sector-top-ticker-link"]'),
+  ).filter((el) => isVisible(win, el));
+  const tickerLinkCount = visibleTickerLinks.length;
+  const allTickerHrefsValid = visibleTickerLinks.every((el) => {
+    const href = el.getAttribute("href");
+    return href !== null && TICKER_HREF_RE.test(href);
+  });
+  return {
+    isLoading,
+    groupCount,
+    pairs,
+    tickerLinkCount,
+    allTickerHrefsValid,
+  };
 });
 
 const sectorDetailState = extract((state) => {
@@ -425,7 +522,13 @@ const clickedSectorTopGroupHref = extract((state) => {
 
 export const sectorsPageHasElevenGroupLinks = onRoute("/sectors", () => {
   const s = sectorsPageState.current;
-  return !s.isLoading && s.groupCount === 11 && s.pairs.length === 11;
+  return (
+    !s.isLoading &&
+    s.groupCount === 11 &&
+    s.pairs.length === 11 &&
+    s.tickerLinkCount === 11 &&
+    s.allTickerHrefsValid
+  );
 });
 
 export const sectorsGroupTopTickerMatches = always(() => {
@@ -451,6 +554,79 @@ export const sectorsGroupTopTickerMatches = always(() => {
       ),
     );
   });
+});
+
+const clickedSectorWidenPathname = extract((state) => {
+  const action = state.lastAction;
+  if (!action || typeof action !== "object" || !("Click" in action)) {
+    return null;
+  }
+  const fp = action.Click.fingerprint;
+  if (
+    fp.tag.toLowerCase() !== "a" ||
+    fp.testId !== "sector-widen-link" ||
+    !fp.href
+  ) {
+    return null;
+  }
+  const sameOrigin = resolveSameOriginPath(fp.href, state.window);
+  return sameOrigin ? hrefPathname(sameOrigin) : null;
+});
+
+const tickerSectorWidenState = extract((state) => {
+  const doc = state.document;
+  const win = state.window;
+  const sectorTable = doc.querySelector('[data-testid="sector-table"]');
+  if (!sectorTable || !isVisible(win, sectorTable)) {
+    return {
+      hasSubIndustryOpen: false,
+      hasValidWidenLink: false,
+    };
+  }
+  const level = sectorTable.getAttribute("data-level");
+  const toggle = sectorTable.querySelector('[data-testid="section-toggle"]');
+  const isOpen =
+    toggle !== null && toggle.getAttribute("aria-expanded") === "true";
+  if (level !== "sub_industry" || !isOpen) {
+    return {
+      hasSubIndustryOpen: false,
+      hasValidWidenLink: false,
+    };
+  }
+  const widenLink = sectorTable.querySelector('[data-testid="sector-widen-link"]');
+  const sameOrigin =
+    widenLink && isVisible(win, widenLink)
+      ? resolveSameOriginPath(widenLink.getAttribute("href"), win)
+      : null;
+  const widenPathname = sameOrigin ? hrefPathname(sameOrigin) : null;
+  return {
+    hasSubIndustryOpen: true,
+    hasValidWidenLink:
+      widenPathname !== null && widenPathname.startsWith("/sector/"),
+  };
+});
+
+export const tickerSectorWidenLinkNavigatesToSector = always(() => {
+  const onReadyTicker =
+    tickerSegment.current !== null &&
+    !isTickerLoading.current &&
+    hasMetricTable.current;
+  if (onReadyTicker) {
+    const s = tickerSectorWidenState.current;
+    if (s.hasSubIndustryOpen && !s.hasValidWidenLink) {
+      return false;
+    }
+  }
+  const target = clickedSectorWidenPathname.current;
+  if (!target) return true;
+  if (!target.startsWith("/sector/")) return false;
+  return now(() => currentPathname.current === target).or(
+    next(
+      eventually(
+        () => currentPathname.current === target || navInterrupted.current,
+      ).within(5, "seconds"),
+    ),
+  );
 });
 
 const onSectorSlugRoute = extract((state) => {
@@ -771,19 +947,23 @@ const screenRouteClicks = linkClicksFor(new Set(["/screen"]));
 const sectorsRouteClicks = linkClicksFor(new Set(["/sectors"]));
 const backtestRouteClicks = linkClicksFor(new Set(["/backtest"]));
 
-const sectorGroupClicks = clicks.filter((action) => {
-  if (
-    typeof action !== "object" ||
-    action === null ||
-    !("Click" in action)
-  ) {
-    return false;
-  }
-  const fp = action.Click.fingerprint;
-  return (
-    fp.tag.toLowerCase() === "a" && fp.testId === "sector-top-group-link"
-  );
-});
+function linkClicksByTestId(testId: string) {
+  return clicks.filter((action) => {
+    if (
+      typeof action !== "object" ||
+      action === null ||
+      !("Click" in action)
+    ) {
+      return false;
+    }
+    const fp = action.Click.fingerprint;
+    return fp.tag.toLowerCase() === "a" && fp.testId === testId;
+  });
+}
+
+const sectorGroupClicks = linkClicksByTestId("sector-top-group-link");
+const sectorTickerClicks = linkClicksByTestId("sector-top-ticker-link");
+const sectorWidenClicks = linkClicksByTestId("sector-widen-link");
 
 const backtestYearActions = actions(() => {
   if (currentPathname.current !== "/backtest") return [];
@@ -915,6 +1095,7 @@ const sectorInfoTechDebtNoneActions = actions(() => [
 ]).when(
   () =>
     !isAnyRouteWaiting() &&
+    tickerSegment.current === null &&
     currentPath.current !== "/sector/information-technology?debt=none",
 );
 
@@ -923,7 +1104,12 @@ const sectorFinancialsActions = actions(() => [
 ]).when(
   () =>
     !isAnyRouteWaiting() &&
+    tickerSegment.current === null &&
     currentPathname.current !== "/sector/financials",
+);
+
+const tickerAaplActions = actions(() => [navigateToPath("/AAPL")]).when(
+  () => !isAnyRouteWaiting() && tickerSegment.current === null,
 );
 
 const narrowViewportAction = actions(() => [
@@ -955,6 +1141,24 @@ export const coverageActions = weighted([
   [16, peerSortActions],
   [4, docsAndLogoClicks],
   [4, sectorGroupClicks],
+  [
+    4,
+    sectorTickerClicks.when(
+      () =>
+        currentPathname.current === "/sectors" &&
+        !sectorsPageState.current.isLoading,
+    ),
+  ],
+  [
+    30,
+    sectorWidenClicks.when(
+      () =>
+        tickerSegment.current !== null &&
+        !isTickerLoading.current &&
+        hasMetricTable.current,
+    ),
+  ],
+  [8, tickerAaplActions],
   [10, sectorInfoTechDebtNoneActions],
   [10, sectorFinancialsActions],
   [10, backtestYearActions],
@@ -962,13 +1166,57 @@ export const coverageActions = weighted([
   [1, scroll.when(() => currentPathname.current === "/")],
 ]);
 
-const hasErrorAlert = extract((state) =>
-  Array.from(state.document.querySelectorAll('p[role="alert"]')).some(
-    (alert) =>
-      isVisible(state.window, alert) &&
-      (alert.textContent ?? "").trim().length > 0,
-  ),
+function readVisibleAlerts(doc: Document, win: Window): string[] {
+  return Array.from(doc.querySelectorAll('p[role="alert"]'))
+    .filter((alert) => isVisible(win, alert))
+    .map((alert) => (alert.textContent ?? "").trim())
+    .filter((text) => text.length > 0);
+}
+
+function isAgedStaleSnapshotAlert(text: string): boolean {
+  return /^Stale snapshot\.?$/.test(text.trim());
+}
+
+function isExpectedTickerErrorAlert(text: string): boolean {
+  return /find that ticker|check the symbol|invalid ticker|annual 10-k data is not available/i.test(
+    text,
+  );
+}
+
+function rawTickerSegment(win: Window | null | undefined): string | null {
+  const pathname = readLocation(win)?.pathname ?? null;
+  if (
+    !pathname ||
+    RESERVED_PATHS.has(pathname) ||
+    pathname.startsWith("/sector/")
+  ) {
+    return null;
+  }
+  const trimmed = pathname.replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("/")) return null;
+  return trimmed;
+}
+
+const hasErrorAlert = extract(
+  (state) => readVisibleAlerts(state.document, state.window).length > 0,
 );
+
+const hasUnexpectedAlert = extract((state) => {
+  const alerts = readVisibleAlerts(state.document, state.window);
+  if (alerts.length === 0) return false;
+  const pathname = readLocation(state.window)?.pathname ?? null;
+  if (pathname === "/screen") {
+    return alerts.some((text) => !isAgedStaleSnapshotAlert(text));
+  }
+  const rawSeg = rawTickerSegment(state.window);
+  if (rawSeg !== null) {
+    if (normalizeTickerSegment(rawSeg) === null) return false;
+    return alerts.some((text) => !isExpectedTickerErrorAlert(text));
+  }
+  return true;
+});
+
+export const noUnexpectedAlert = always(() => !hasUnexpectedAlert.current);
 
 const hasMetricTable = extract((state) => {
   const expandAll = Array.from(
@@ -981,14 +1229,8 @@ const hasMetricTable = extract((state) => {
 });
 
 const tickerSegment = extract((state) => {
-  const loc = readLocation(state.window);
-  if (!loc) return null;
-  const { pathname } = loc;
-  if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
-    return null;
-  }
-  const trimmed = pathname.replace(/^\/+/, "");
-  if (!trimmed || trimmed.includes("/")) return null;
+  const trimmed = rawTickerSegment(state.window);
+  if (!trimmed) return null;
   try {
     return decodeURIComponent(trimmed);
   } catch {
@@ -997,15 +1239,8 @@ const tickerSegment = extract((state) => {
 });
 
 const isInvalidTickerSegment = extract((state) => {
-  const loc = readLocation(state.window);
-  if (!loc) return false;
-  const { pathname } = loc;
-  if (RESERVED_PATHS.has(pathname) || pathname.startsWith("/sector/")) {
-    return false;
-  }
-  const trimmed = pathname.replace(/^\/+/, "");
-  if (!trimmed || trimmed.includes("/")) return false;
-  return normalizeTickerSegment(trimmed) === null;
+  const trimmed = rawTickerSegment(state.window);
+  return trimmed !== null && normalizeTickerSegment(trimmed) === null;
 });
 
 export const tickerPageHasTableOrError = always(() => {
