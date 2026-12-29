@@ -61,6 +61,7 @@ const mobileClippedOverflow = extract((state) => {
   ];
   for (const el of nodes) {
     if (!el) continue;
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") continue;
     const style = win.getComputedStyle(el);
     const hides = style.overflowX === "hidden" || style.overflowX === "clip";
     if (!hides && el !== doc.documentElement && el !== doc.body) continue;
