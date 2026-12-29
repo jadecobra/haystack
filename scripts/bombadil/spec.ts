@@ -32,6 +32,51 @@ const horizontalOverflow = extract((state) => {
 
 export const noHorizontalOverflow = always(() => !horizontalOverflow.current);
 
+function isInsideHorizontalScroller(win: Window, el: Element): boolean {
+  let ancestor = el.parentElement;
+  while (ancestor) {
+    const style = win.getComputedStyle(ancestor);
+    const scrolls =
+      style.overflowX === "auto" || style.overflowX === "scroll";
+    if (
+      scrolls &&
+      ancestor.clientWidth > 0 &&
+      ancestor.scrollWidth > ancestor.clientWidth + 8
+    ) {
+      return true;
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return false;
+}
+
+const mobileClippedOverflow = extract((state) => {
+  const win = state.window;
+  const doc = state.document;
+  if (win.innerWidth > 390) return false;
+  const nodes: Array<Element | null> = [
+    doc.documentElement,
+    doc.body,
+    ...Array.from(doc.querySelectorAll("body *")),
+  ];
+  for (const el of nodes) {
+    if (!el) continue;
+    const style = win.getComputedStyle(el);
+    const hides = style.overflowX === "hidden" || style.overflowX === "clip";
+    if (!hides && el !== doc.documentElement && el !== doc.body) continue;
+    if (el.clientWidth < 8) continue;
+    if (el.classList.contains("sr-only")) continue;
+    if (el.scrollWidth <= el.clientWidth + 8) continue;
+    if (isInsideHorizontalScroller(win, el)) continue;
+    return true;
+  }
+  return false;
+});
+
+export const noMobileClippedOverflow = always(
+  () => !mobileClippedOverflow.current,
+);
+
 const hasNextErrorBadge = extract(
   (state) =>
     state.document.querySelector("nextjs-portal, [data-nextjs-dialog]") !==
