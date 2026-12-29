@@ -255,6 +255,7 @@ class TestGhWrapper(unittest.TestCase):
                 ["pr", "create", "--title", "feat: x", "--body-file", "-"],
                 fake_bin,
                 stdin_text=_valid_pr_body(),
+                extra_env={"GH_SKIP_BASE_CHECK": "1"},
             )
             self.assertEqual(good_pr_stdin.returncode, 0, good_pr_stdin.stderr)
             self.assertEqual(len(log_path.read_text(encoding="utf-8").splitlines()), 2)
@@ -498,6 +499,7 @@ class TestGhWrapperGuardHook(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertNotIn("warning:", ok.stderr)
 
             (repo / "c.txt").write_text("c\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(repo), "add", "c.txt"], check=True, capture_output=True)
@@ -508,7 +510,7 @@ class TestGhWrapperGuardHook(unittest.TestCase):
                 capture_output=True,
                 text=True,
             ).stdout.strip()
-            bad = subprocess.run(
+            multi = subprocess.run(
                 [str(hook_path)],
                 input=f"refs/heads/feat/x {two_sha} refs/heads/feat/x {'0' * 40}\n",
                 cwd=repo,
@@ -516,5 +518,24 @@ class TestGhWrapperGuardHook(unittest.TestCase):
                 capture_output=True,
                 check=False,
             )
-            self.assertNotEqual(bad.returncode, 0)
-            self.assertIn("2 commits found", bad.stderr)
+            self.assertEqual(multi.returncode, 0, multi.stderr)
+            self.assertIn("warning:", multi.stderr)
+            self.assertIn("2 commits found", multi.stderr)
+
+            subprocess.run(["git", "-C", str(repo), "checkout", "main"], check=True, capture_output=True)
+            (repo / "d.txt").write_text("d\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "d.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "chore: advance main"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "checkout", "feat/x"], check=True, capture_output=True)
+            stale = subprocess.run(
+                [str(hook_path)],
+                input=f"refs/heads/feat/x {one_sha} refs/heads/feat/x {'0' * 40}\n",
+                cwd=repo,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(stale.returncode, 0, stale.stderr)
+            self.assertIn("warning:", stale.stderr)
+            self.assertIn("merge-base", stale.stderr)

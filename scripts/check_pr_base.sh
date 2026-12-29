@@ -1,9 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_dir="${1:-.}"
-base_name="${2:-main}"
-head_val="${3:-HEAD}"
+warn_only=0
+repo_dir="."
+base_name="main"
+head_val="HEAD"
+arg_idx=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --warn-only)
+      warn_only=1
+      shift
+      ;;
+    -*)
+      echo "gh wrapper: unknown flag: $1" >&2
+      exit 2
+      ;;
+    *)
+      case "$arg_idx" in
+        0) repo_dir="${1:-.}" ;;
+        1) base_name="${1:-main}" ;;
+        2) head_val="${1:-HEAD}" ;;
+      esac
+      arg_idx=$((arg_idx + 1))
+      shift
+      ;;
+  esac
+done
 base_ref="origin/$base_name"
 
 if ! git -C "$repo_dir" rev-parse --verify --quiet "$base_ref^{commit}" >/dev/null; then
@@ -47,6 +70,13 @@ if [ "$commit_count" -gt 1 ]; then
 fi
 
 if [ "${#errors[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+if [ "$warn_only" -eq 1 ]; then
+  for err in "${errors[@]}"; do
+    echo "gh wrapper: warning: $err" >&2
+  done
   exit 0
 fi
 
