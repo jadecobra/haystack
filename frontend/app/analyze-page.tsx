@@ -128,6 +128,7 @@ type AnalyzePageProps = {
   initialOpenSections?: string | null;
   /** Server-rendered screen summary (#321); lands in the first HTML response. */
   seoSummary?: ReactNode;
+  afterResults?: ReactNode;
   initialView?: AnalyzeView<Analysis>;
   initialSectorSnap?: SectorSnapshot | null;
 };
@@ -136,6 +137,7 @@ export function AnalyzePage({
   initialTicker,
   initialOpenSections,
   seoSummary,
+  afterResults,
   initialView,
   initialSectorSnap,
 }: AnalyzePageProps) {
@@ -623,6 +625,8 @@ export function AnalyzePage({
           ) : null}
         </Card>
       )}
+
+      {afterResults}
 
       <p className="mt-8 sm:mt-12 text-muted-2 text-sm sm:text-lg px-1">
         All available annual 10-K years. No login. No ads. No bloat.

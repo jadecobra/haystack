@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { AnalyzePage } from '../analyze-page';
+import { NewsletterSignup } from '../components/newsletter-signup';
 import { companyNameFromScreen } from '../utils/screen-name';
 import { normalizeTickerSegment } from '../utils/ticker';
 import snapshot from '../../public/screen/sp1500-oe-yield.json';
@@ -108,6 +109,11 @@ async function TickerAnalysis({
       key={symbol}
       initialTicker={symbol}
       seoSummary={<TickerSeoSummary symbol={symbol} />}
+      afterResults={
+        <div className="mx-auto mt-8 w-full max-w-xl text-left">
+          <NewsletterSignup source="ticker" />
+        </div>
+      }
       initialOpenSections={openParam}
       initialView={initialView}
       initialSectorSnap={initialSectorSnap}
@@ -136,6 +142,11 @@ export default async function TickerPage({ params, searchParams }: PageProps) {
           key={symbol}
           initialTicker={symbol}
           seoSummary={<TickerSeoSummary symbol={symbol} />}
+          afterResults={
+            <div className="mx-auto mt-8 w-full max-w-xl text-left">
+              <NewsletterSignup source="ticker" />
+            </div>
+          }
           initialOpenSections={openParam}
           initialView={{
             kind: 'waiting',
