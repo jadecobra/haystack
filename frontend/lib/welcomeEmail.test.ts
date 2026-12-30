@@ -156,6 +156,13 @@ describe("pickTopNoDebtRow", () => {
 });
 
 describe("buildWelcomeEmail", () => {
+  it("uses the one-click unsubscribe weekly cadence note", () => {
+    assert.equal(
+      WELCOME_CADENCE_NOTE,
+      "LongMuch sends one email a week. Every weekly email has a one-click unsubscribe link.",
+    );
+  });
+
   it("renders html and text with all required pick details", () => {
     const { html, text } = buildWelcomeEmail(LULU_ROW);
 
@@ -169,6 +176,7 @@ describe("buildWelcomeEmail", () => {
       assert.match(part, /https:\/\/longmuch\.com\/LULU/);
       assert.ok(part.includes(WELCOME_DEBT_NOTE));
       assert.ok(part.includes(WELCOME_CADENCE_NOTE));
+      assert.ok(!part.includes("Reply to this email to stop."));
     }
     assert.ok(
       html.includes(
@@ -196,6 +204,7 @@ describe("buildWelcomeEmail", () => {
       assert.match(part, /Welcome to LongMuch/);
       assert.ok(part.includes(WELCOME_EMAIL_SITE_ORIGIN));
       assert.ok(part.includes(WELCOME_CADENCE_NOTE));
+      assert.ok(!part.includes("Reply to this email to stop."));
       assert.ok(!part.includes(WELCOME_DEBT_NOTE));
       assert.doesNotMatch(part, /OE yield:/);
       assert.doesNotMatch(part, /Top no-debt pick/);
