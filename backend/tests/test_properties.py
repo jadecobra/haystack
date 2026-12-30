@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import io
 import itertools
+import json
 import math
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -26,16 +28,21 @@ from app import (
 )
 from app.classification import sic_division
 from app.edgar import (
+    _FY_META_KEY,
+    _KEEP_US_GAAP_TAGS,
     _LATEST_FILED_KEY,
+    _MATURITY_PREFIX,
     MATERIAL_INTEREST_PCT_OF_REVENUE,
     _compose_capex,
     _owner_earnings,
     _resolve_ocf,
+    _stream_parse_companyfacts,
     apply_market_splits,
     compose_debt,
     fiscal_year_label,
     latest_filed,
     map_companyfacts_to_statements,
+    merge_predecessor_facts,
     normalize_fiscal_years,
 )
 from app.metrics import (
@@ -4151,3 +4158,297 @@ def test_daily_basket_nav_is_constant_when_weights_are_zero_or_unfilled(
     )
     assert daily_nav == [start_nav] * len(hold_dates)
     assert hold_return == 0.0
+
+
+_STREAM_REQUIRED_GAAP_TAGS = tuple(sorted(_KEEP_US_GAAP_TAGS))
+_STREAM_MATURITY_TAGS = (
+    f"{_MATURITY_PREFIX}NextTwelveMonths",
+    f"{_MATURITY_PREFIX}InYearTwo",
+)
+_STREAM_UNUSED_GAAP_TAGS = (
+    "UnusedCustomTag",
+    "SyntheticUnusedAlpha",
+    "SyntheticUnusedBeta",
+)
+_STREAM_DEI_TAGS = (
+    "EntityCommonStockSharesOutstanding",
+    "EntityPublicFloat",
+    "EntityRegistrantName",
+)
+_STREAM_UNITS = ("USD", "shares", "USD/shares")
+_STREAM_ACCNS = (
+    "0001-24-000001",
+    "0001-25-000002",
+    "0009-23-000003",
+    "0009-24-000004",
+)
+_STREAM_FPS = ("FY", "Q1", "Q2", "Q3", "")
+_STREAM_FORMS = ("10-K", "10-K/A", "10-KT", "10-Q", "8-K")
+_STREAM_OVERFLOW_INT = st.one_of(
+    st.integers(min_value=2**63, max_value=2**96),
+    st.integers(min_value=-(2**96), max_value=-(2**63) - 1),
+)
+_STREAM_VALUE = st.one_of(
+    st.integers(min_value=-1_000_000_000, max_value=1_000_000_000),
+    _FINITE_AMOUNT,
+    _STREAM_OVERFLOW_INT,
+)
+_STREAM_DATE = st.dates(min_value=date(2015, 1, 1), max_value=date(2028, 12, 31))
+
+
+def _stream_bytes(payload: dict[str, Any]) -> dict[str, Any]:
+    raw = json.dumps(payload).encode("utf-8")
+    return _stream_parse_companyfacts(io.BytesIO(raw))
+
+
+def _is_core_gaap_tag(tag: str) -> bool:
+    return tag in _KEEP_US_GAAP_TAGS or tag.startswith(_MATURITY_PREFIX)
+
+
+def _expected_streamed_facts(
+    payload: dict[str, Any],
+) -> tuple[dict[str, Any], set[str]]:
+    facts = payload.get("facts") or {}
+    expected: dict[str, Any] = {}
+    expected_accn_ends: set[str] = set()
+
+    gaap_out: dict[str, Any] = {}
+    for tag, node in (facts.get("us-gaap") or {}).items():
+        is_core = _is_core_gaap_tag(tag)
+        units_out: dict[str, list[dict[str, Any]]] = {}
+        for unit_name, entries in (node.get("units") or {}).items():
+            kept_entries: list[dict[str, Any]] = []
+            for entry in entries:
+                fp_raw = entry.get("fp")
+                form_raw = entry.get("form")
+                accn = entry.get("accn")
+                start_raw = entry.get("start")
+                end_raw = entry.get("end")
+                filed_raw = entry.get("filed")
+                fy_raw = entry.get("fy")
+                if (
+                    fp_raw == "FY"
+                    and str(form_raw or "").startswith("10-K")
+                    and accn
+                    and fy_raw is not None
+                    and isinstance(start_raw, str)
+                    and isinstance(end_raw, str)
+                ):
+                    start_d = date.fromisoformat(start_raw)
+                    end_d = date.fromisoformat(end_raw)
+                    try:
+                        filed_d = (
+                            date.fromisoformat(filed_raw)
+                            if isinstance(filed_raw, str)
+                            else None
+                        )
+                    except ValueError:
+                        filed_d = None
+                    if (
+                        300 <= (end_d - start_d).days <= 380
+                        and (filed_d is None or end_d <= filed_d)
+                    ):
+                        expected_accn_ends.add(accn)
+
+                fp_up = str(fp_raw or "").upper()
+                form_up = str(form_raw or "").upper()
+                if (fp_up == "FY" or "10-K" in form_up) and (
+                    is_core or (unit_name == "shares" and not start_raw)
+                ):
+                    kept_entries.append(entry)
+            if kept_entries:
+                units_out[unit_name] = kept_entries
+        if units_out:
+            gaap_out[tag] = {"units": units_out}
+    if gaap_out:
+        expected["us-gaap"] = gaap_out
+
+    dei_shares = (facts.get("dei") or {}).get("EntityCommonStockSharesOutstanding")
+    if dei_shares:
+        dei_units = {
+            unit_name: list(entries)
+            for unit_name, entries in (dei_shares.get("units") or {}).items()
+            if entries
+        }
+        if dei_units:
+            expected["dei"] = {
+                "EntityCommonStockSharesOutstanding": {"units": dei_units}
+            }
+
+    return expected, expected_accn_ends
+
+
+@st.composite
+def _stream_fact_entry(
+    draw: st.DrawFn,
+    *,
+    force_overflow: bool = False,
+) -> dict[str, Any]:
+    end_d = draw(_STREAM_DATE)
+    entry: dict[str, Any] = {
+        "end": end_d.isoformat(),
+        "val": draw(_STREAM_OVERFLOW_INT if force_overflow else _STREAM_VALUE),
+        "accn": draw(st.sampled_from(_STREAM_ACCNS)),
+        "fy": draw(_YEAR),
+        "fp": draw(st.sampled_from(_STREAM_FPS)),
+        "form": draw(st.sampled_from(_STREAM_FORMS)),
+    }
+    if draw(st.booleans()):
+        duration = draw(
+            st.one_of(
+                st.integers(min_value=60, max_value=120),
+                st.integers(min_value=300, max_value=380),
+                st.integers(min_value=381, max_value=450),
+            )
+        )
+        entry["start"] = (end_d - timedelta(days=duration)).isoformat()
+    filed_choice = draw(
+        st.one_of(
+            st.integers(min_value=-30, max_value=120).map(
+                lambda delta: (end_d + timedelta(days=delta)).isoformat()
+            ),
+            st.none(),
+            st.just("not-a-date"),
+        )
+    )
+    if filed_choice is not None:
+        entry["filed"] = filed_choice
+    return entry
+
+
+@st.composite
+def _stream_companyfacts_payload(
+    draw: st.DrawFn,
+    *,
+    require_overflow: bool = False,
+) -> dict[str, Any]:
+    gaap_tags = draw(
+        st.lists(
+            st.one_of(
+                st.sampled_from(_STREAM_REQUIRED_GAAP_TAGS),
+                st.sampled_from(_STREAM_MATURITY_TAGS),
+                st.sampled_from(_STREAM_UNUSED_GAAP_TAGS),
+            ),
+            max_size=4,
+            unique=True,
+        )
+    )
+    dei_tags = draw(st.lists(st.sampled_from(_STREAM_DEI_TAGS), max_size=3, unique=True))
+
+    us_gaap: dict[str, Any] = {}
+    for tag in gaap_tags:
+        units = draw(st.lists(st.sampled_from(_STREAM_UNITS), max_size=2, unique=True))
+        unit_map = {
+            unit: draw(st.lists(_stream_fact_entry(), min_size=1, max_size=3))
+            for unit in units
+        }
+        us_gaap[tag] = {"label": f"{tag} label", "units": unit_map}
+
+    dei: dict[str, Any] = {}
+    for tag in dei_tags:
+        units = draw(st.lists(st.sampled_from(_STREAM_UNITS), max_size=2, unique=True))
+        unit_map = {
+            unit: draw(st.lists(_stream_fact_entry(), min_size=1, max_size=2))
+            for unit in units
+        }
+        dei[tag] = {"units": unit_map}
+
+    if require_overflow:
+        overflow_entry = draw(_stream_fact_entry(force_overflow=True))
+        target = draw(st.sampled_from(("required_gaap", "unused_gaap", "unused_dei")))
+        if target == "required_gaap":
+            overflow_entry["fp"] = "FY"
+            overflow_entry["form"] = "10-K"
+            tag = draw(st.sampled_from(_STREAM_REQUIRED_GAAP_TAGS))
+            us_gaap.setdefault(tag, {"units": {}})["units"].setdefault("USD", []).append(
+                overflow_entry
+            )
+        elif target == "unused_gaap":
+            tag = draw(st.sampled_from(_STREAM_UNUSED_GAAP_TAGS))
+            us_gaap.setdefault(tag, {"units": {}})["units"].setdefault("USD", []).append(
+                overflow_entry
+            )
+        else:
+            dei.setdefault("EntityPublicFloat", {"units": {}})["units"].setdefault(
+                "USD", []
+            ).append(overflow_entry)
+
+    facts: dict[str, Any] = {}
+    if us_gaap:
+        facts["us-gaap"] = us_gaap
+    if dei:
+        facts["dei"] = dei
+    return {
+        "cik": draw(st.integers(min_value=1, max_value=999_999_999)),
+        "entityName": draw(st.text(max_size=24)),
+        "facts": facts,
+    }
+
+
+def _assert_stream_equivalence(payload: dict[str, Any]) -> None:
+    streamed = _stream_bytes(payload)
+    expected_facts, expected_accn_ends = _expected_streamed_facts(payload)
+
+    assert streamed["cik"] == payload["cik"]
+    assert streamed["entityName"] == payload["entityName"]
+    assert streamed["facts"] == expected_facts
+    assert latest_filed(streamed) == latest_filed(payload)
+    assert set(streamed[_FY_META_KEY]["accn_end"]) == expected_accn_ends
+
+    for tag in streamed["facts"].get("dei", {}):
+        assert tag == "EntityCommonStockSharesOutstanding"
+    for tag, node in streamed["facts"].get("us-gaap", {}).items():
+        if not _is_core_gaap_tag(tag):
+            assert list(node["units"]) == ["shares"]
+            assert all(not entry.get("start") for entry in node["units"]["shares"])
+
+
+@settings(deadline=None, max_examples=100)
+@given(payload=_stream_companyfacts_payload())
+def test_stream_parse_companyfacts_filtering_and_latest_filed(
+    payload: dict[str, Any],
+) -> None:
+    _assert_stream_equivalence(payload)
+
+
+@settings(deadline=None, max_examples=100)
+@given(payload=_stream_companyfacts_payload(require_overflow=True))
+def test_stream_parse_companyfacts_large_integers_match_unstreamed(
+    payload: dict[str, Any],
+) -> None:
+    _assert_stream_equivalence(payload)
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    succ_raw=_stream_companyfacts_payload(),
+    pred_raw=_stream_companyfacts_payload(),
+)
+def test_merge_predecessor_facts_latest_filed_and_meta_union(
+    succ_raw: dict[str, Any],
+    pred_raw: dict[str, Any],
+) -> None:
+    succ = _stream_bytes(succ_raw)
+    pred = _stream_bytes(pred_raw)
+    succ_before = copy.deepcopy(succ)
+    pred_before = copy.deepcopy(pred)
+
+    merged = merge_predecessor_facts(succ, pred)
+
+    assert succ == succ_before
+    assert pred == pred_before
+    assert merged["cik"] == succ["cik"]
+    assert merged["entityName"] == succ["entityName"]
+
+    candidates = [d for d in (latest_filed(succ), latest_filed(pred)) if d is not None]
+    expected_latest = max(candidates) if candidates else None
+    assert latest_filed(merged) == expected_latest
+
+    for field in ("accn_end", "accn_fy", "accn_form"):
+        succ_map = succ[_FY_META_KEY][field]
+        pred_map = pred[_FY_META_KEY][field]
+        merged_map = merged[_FY_META_KEY][field]
+        assert set(merged_map) == set(succ_map) | set(pred_map)
+        for accn, value in merged_map.items():
+            expected_value = succ_map[accn] if accn in succ_map else pred_map[accn]
+            assert value == expected_value
