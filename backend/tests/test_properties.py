@@ -8,6 +8,7 @@ import itertools
 import json
 import math
 import re
+from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 from unittest.mock import patch
@@ -15,6 +16,14 @@ from unittest.mock import patch
 import pytest
 from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
+from hypothesis.stateful import (
+    RuleBasedStateMachine,
+    initialize,
+    invariant,
+    precondition,
+    rule,
+    run_state_machine_as_test,
+)
 
 from app import (
     backtest,
@@ -33,6 +42,7 @@ from app.edgar import (
     _LATEST_FILED_KEY,
     _MATURITY_PREFIX,
     MATERIAL_INTEREST_PCT_OF_REVENUE,
+    _CompanyfactsMemCache,
     _compose_capex,
     _owner_earnings,
     _resolve_ocf,
@@ -4452,3 +4462,155 @@ def test_merge_predecessor_facts_latest_filed_and_meta_union(
         for accn, value in merged_map.items():
             expected_value = succ_map[accn] if accn in succ_map else pred_map[accn]
             assert value == expected_value
+
+
+_CACHE_KEYS = ("k0", "k1", "k2", "k3", "k4")
+
+
+class _CompanyfactsMemCacheStateMachine(RuleBasedStateMachine):
+    def __init__(self) -> None:
+        super().__init__()
+        self.cache = _CompanyfactsMemCache(
+            max_bytes=0,
+            ttl_s=1,
+            size_fn=lambda payload: int(payload["bytes"]),
+        )
+        self.max_bytes = 0
+        self.ttl_s = 1
+        self.now = 0
+        self.model: OrderedDict[str, tuple[int, dict[str, Any], int]] = OrderedDict()
+        self._seq = 0
+
+    def _model_total_bytes(self) -> int:
+        return sum(size for _, _, size in self.model.values())
+
+    def _purge_model_expired(self) -> None:
+        expired = [
+            key
+            for key, (stored_at, _, _) in self.model.items()
+            if self.now - stored_at >= self.ttl_s
+        ]
+        for key in expired:
+            del self.model[key]
+
+    def _apply_put(self, key: str, size: int) -> None:
+        payload = {"bytes": size, "seq": self._seq}
+        self._seq += 1
+        warm_other_keys = {
+            k
+            for k, (stored_at, _, _) in self.model.items()
+            if k != key and self.now - stored_at < self.ttl_s
+        }
+        inserted = self.cache.put(key, payload, now=self.now)
+
+        if self.max_bytes == 0:
+            self.model.clear()
+            assert inserted is False
+            assert len(self.cache) == 0
+            assert self.cache.total_bytes == 0
+            return
+
+        self._purge_model_expired()
+        self.model.pop(key, None)
+
+        if size > self.max_bytes:
+            assert inserted is False
+            assert key not in self.cache
+            assert warm_other_keys <= set(self.cache.keys())
+            return
+
+        self.model[key] = (self.now, payload, size)
+        while self.model and self._model_total_bytes() > self.max_bytes:
+            self.model.popitem(last=False)
+        assert inserted is True
+
+    @initialize(
+        max_bytes=st.integers(min_value=0, max_value=300),
+        ttl_s=st.integers(min_value=1, max_value=10),
+    )
+    def setup_cache(self, max_bytes: int, ttl_s: int) -> None:
+        self.max_bytes = max_bytes
+        self.ttl_s = ttl_s
+        self.now = 0
+        self.model = OrderedDict()
+        self._seq = 0
+        self.cache = _CompanyfactsMemCache(
+            max_bytes=max_bytes,
+            ttl_s=ttl_s,
+            size_fn=lambda payload: int(payload["bytes"]),
+        )
+
+    @rule(key=st.sampled_from(_CACHE_KEYS))
+    def get(self, key: str) -> None:
+        was_expired = (
+            key in self.model and self.now - self.model[key][0] >= self.ttl_s
+        )
+        result = self.cache.get(key, now=self.now)
+        if was_expired:
+            assert result is None
+            assert key not in self.cache
+        if self.max_bytes == 0:
+            self.model.clear()
+            assert result is None
+            return
+        self._purge_model_expired()
+        entry = self.model.get(key)
+        if entry is None:
+            assert result is None
+            return
+        assert result is entry[1]
+        self.model.move_to_end(key)
+
+    @rule(
+        key=st.sampled_from(_CACHE_KEYS),
+        size=st.integers(min_value=0, max_value=350),
+    )
+    def put(self, key: str, size: int) -> None:
+        self._apply_put(key, size)
+
+    @precondition(lambda self: bool(self.model))
+    @rule(data=st.data(), size=st.integers(min_value=0, max_value=350))
+    def overwrite(self, data: st.DataObject, size: int) -> None:
+        key = data.draw(st.sampled_from(list(self.model)))
+        self._apply_put(key, size)
+
+    @rule(
+        key=st.sampled_from(_CACHE_KEYS),
+        extra=st.integers(min_value=1, max_value=200),
+    )
+    def put_oversized(self, key: str, extra: int) -> None:
+        self._apply_put(key, self.max_bytes + extra)
+
+    @rule(delta=st.integers(min_value=0, max_value=12))
+    def advance_clock(self, delta: int) -> None:
+        self.now += delta
+
+    @rule()
+    def clear(self) -> None:
+        self.cache.clear()
+        self.model.clear()
+        assert len(self.cache) == 0
+        assert self.cache.total_bytes == 0
+        assert list(self.cache.keys()) == []
+
+    @invariant()
+    def cache_invariants(self) -> None:
+        assert self.cache.total_bytes <= self.cache.max_bytes
+        assert self.cache.total_bytes == sum(
+            entry.size_bytes for entry in self.cache._entries.values()
+        )
+        assert len(self.cache) == len(self.model)
+        assert list(self.cache.keys()) == list(self.model.keys())
+        assert self.cache.total_bytes == self._model_total_bytes()
+        for key, entry in self.cache._entries.items():
+            stored_at, payload, size_bytes = self.model[key]
+            assert entry.stored_at == stored_at
+            assert entry.payload is payload
+            assert entry.size_bytes == size_bytes
+
+
+def test_companyfacts_mem_cache_state_machine() -> None:
+    run_state_machine_as_test(
+        _CompanyfactsMemCacheStateMachine,
+        settings=settings(max_examples=100, stateful_step_count=40, deadline=None),
+    )
