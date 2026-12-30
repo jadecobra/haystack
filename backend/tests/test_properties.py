@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -2593,6 +2594,218 @@ def test_serve_stale_schedule_utc_cutoff(
 ) -> None:
     expected_stale = built_at < _expected_stale_cutoff(now)
     assert _served_stale(built_at, now) is expected_stale
+
+
+_SCREEN_INDEX_IDS = sp1500_map.INDEX_IDS
+_SCREEN_UNIVERSES = sp1500_map.VALID_UNIVERSES
+_SCREEN_TICKER_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_SCREEN_YIELD = st.one_of(
+    st.none(),
+    st.just(0.0),
+    st.just(-0.0),
+    st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False),
+)
+_SCREEN_SECTOR_VAL = st.one_of(
+    st.none(),
+    st.floats(min_value=-100.0, max_value=100.0, allow_nan=False, allow_infinity=False),
+)
+
+
+def _assert_ranked_rows(ranked: list[dict[str, Any]]) -> None:
+    known = [r for r in ranked if r.get("oe_yield") is not None]
+    blank = [r for r in ranked if r.get("oe_yield") is None]
+    assert ranked == known + blank
+    for prev, curr in itertools.pairwise(known):
+        assert float(prev["oe_yield"]) >= float(curr["oe_yield"])
+    assert [str(r.get("ticker")) for r in blank] == sorted(
+        str(r.get("ticker")) for r in blank
+    )
+
+
+def _resolved_screen_index(
+    entry: dict[str, Any],
+    constituents: dict[str, sp1500_map.Constituent],
+) -> sp1500_map.IndexId | None:
+    raw = entry.get("index")
+    if raw in _SCREEN_INDEX_IDS:
+        return raw
+    hit = sp1500_map.lookup_constituent(str(entry.get("ticker") or ""), constituents)
+    return hit.index if hit is not None else None
+
+
+@st.composite
+def _rank_row_list(draw: st.DrawFn) -> list[dict[str, Any]]:
+    count = draw(st.integers(min_value=0, max_value=25))
+    rows: list[dict[str, Any]] = []
+    for _ in range(count):
+        row: dict[str, Any] = {
+            "ticker": draw(st.text(alphabet=_SCREEN_TICKER_CHARS, min_size=1, max_size=5)),
+        }
+        if draw(st.booleans()):
+            row["oe_yield"] = draw(_SCREEN_YIELD)
+        rows.append(row)
+    return rows
+
+
+@settings(deadline=None, max_examples=100)
+@example(
+    [
+        {"ticker": "B", "oe_yield": 0.1},
+        {"ticker": "A", "oe_yield": 0.5},
+        {"ticker": "C", "oe_yield": None},
+    ]
+)
+@given(rows=_rank_row_list())
+def test_rank_rows_preserves_count_orders_yields_and_puts_none_last(
+    rows: list[dict[str, Any]],
+) -> None:
+    ranked = screen.rank_rows(rows)
+    assert len(ranked) == len(rows)
+    assert sorted(id(r) for r in ranked) == sorted(id(r) for r in rows)
+    _assert_ranked_rows(ranked)
+
+
+@st.composite
+def _slice_payload_case(
+    draw: st.DrawFn,
+) -> tuple[dict[str, Any], dict[str, sp1500_map.Constituent], sp1500_map.UniverseId]:
+    target = draw(st.sampled_from(_SCREEN_UNIVERSES))
+    constituent_tickers = draw(
+        st.lists(
+            st.text(alphabet=_SCREEN_TICKER_CHARS, min_size=1, max_size=5),
+            min_size=0,
+            max_size=8,
+            unique=True,
+        )
+    )
+    constituents: dict[str, sp1500_map.Constituent] = {}
+    for ticker in constituent_tickers:
+        constituents[ticker] = sp1500_map.Constituent(
+            ticker=ticker,
+            index=draw(st.sampled_from(_SCREEN_INDEX_IDS)),
+            sector="Technology",
+            sub_industry=None,
+        )
+    unknown_tickers = draw(
+        st.lists(
+            st.text(alphabet=_SCREEN_TICKER_CHARS, min_size=1, max_size=5).filter(
+                lambda t: t not in constituents
+            ),
+            min_size=0,
+            max_size=4,
+            unique=True,
+        )
+    )
+    ticker_pool = constituent_tickers + unknown_tickers
+
+    def draw_index_field(entry: dict[str, Any]) -> None:
+        index_mode = draw(st.sampled_from(["explicit", "none", "omit"]))
+        if index_mode == "explicit":
+            entry["index"] = draw(st.sampled_from(_SCREEN_INDEX_IDS))
+        elif index_mode == "none":
+            entry["index"] = None
+
+    row_count = 0 if not ticker_pool else draw(st.integers(min_value=0, max_value=15))
+    rows: list[dict[str, Any]] = []
+    sic_names: dict[str, str] = {}
+    for _ in range(row_count):
+        row: dict[str, Any] = {
+            "ticker": draw(st.sampled_from(ticker_pool)),
+            "oe_yield": draw(_SCREEN_YIELD),
+            "debt_state": draw(_DEBT_STATES),
+            "payback_years": draw(_SCREEN_SECTOR_VAL),
+            "ni_margin": draw(_SCREEN_SECTOR_VAL),
+            "debt_to_equity": draw(_SCREEN_SECTOR_VAL),
+            "no_debt": draw(st.one_of(st.none(), st.booleans())),
+        }
+        draw_index_field(row)
+        if draw(st.booleans()):
+            row["price_as_of"] = draw(
+                st.one_of(
+                    st.none(),
+                    st.dates(min_value=date(2025, 1, 1), max_value=date(2026, 12, 31)).map(
+                        date.isoformat
+                    ),
+                )
+            )
+        if draw(st.booleans()):
+            sic = draw(st.integers(min_value=100, max_value=9999))
+            row["sic"] = sic
+            sic_names[str(sic)] = f"SIC {sic}"
+        rows.append(row)
+
+    excluded_count = 0 if not ticker_pool else draw(st.integers(min_value=0, max_value=10))
+    excluded: list[dict[str, Any]] = []
+    for _ in range(excluded_count):
+        entry: dict[str, Any] = {
+            "ticker": draw(st.sampled_from(ticker_pool)),
+            "reason": "no facts",
+        }
+        draw_index_field(entry)
+        excluded.append(entry)
+
+    payload: dict[str, Any] = {
+        "universe": "sp1500",
+        "built_at": "2026-11-23T22:00:00+00:00",
+        "stale": False,
+        "error": None,
+        "rows": rows,
+        "excluded": excluded,
+        "meta": {"debt_coverage": {}, "column_coverage": {}, "custom": "kept"},
+    }
+    if sic_names:
+        payload["sic_names"] = {**sic_names, "99999": "Unused"}
+    return payload, constituents, target
+
+
+@settings(deadline=None, max_examples=100)
+@given(case=_slice_payload_case())
+def test_slice_payload_does_not_mutate_and_preserves_metadata_invariants(
+    case: tuple[dict[str, Any], dict[str, sp1500_map.Constituent], sp1500_map.UniverseId],
+) -> None:
+    payload, constituents, target = case
+    original = copy.deepcopy(payload)
+    allowed: set[sp1500_map.IndexId] = (
+        set(_SCREEN_INDEX_IDS) if target == "sp1500" else {target}
+    )
+
+    with patch("app.screen.load_constituents", return_value=constituents):
+        sliced = screen.slice_payload(payload, target)
+
+    assert payload == original
+    assert sliced["universe"] == target
+
+    rows = sliced["rows"]
+    excluded = sliced["excluded"]
+    assert sliced["count"] == len(rows)
+    assert sliced["ranked"] == sum(1 for r in rows if r.get("oe_yield") is not None)
+    assert sliced["skipped"] == len(excluded)
+    assert sliced["count"] == sliced["ranked"] + sum(
+        1 for r in rows if r.get("oe_yield") is None
+    )
+    assert sliced["meta"]["custom"] == "kept"
+    assert sliced["meta"]["debt_coverage"] == screen.debt_coverage(rows)
+    assert sliced["meta"]["column_coverage"] == screen.column_coverage(rows)
+
+    expected_rows = [
+        r for r in payload["rows"] if _resolved_screen_index(r, constituents) in allowed
+    ]
+    expected_excluded = [
+        e for e in payload["excluded"] if _resolved_screen_index(e, constituents) in allowed
+    ]
+    assert sorted(r["ticker"] for r in rows) == sorted(r["ticker"] for r in expected_rows)
+    assert sorted(e["ticker"] for e in excluded) == sorted(
+        e["ticker"] for e in expected_excluded
+    )
+    assert all(r["index"] in allowed for r in rows)
+    assert all(e["index"] in allowed for e in excluded)
+    _assert_ranked_rows(rows)
+
+    price_dates = [str(r["price_as_of"]) for r in rows if r.get("price_as_of")]
+    assert sliced["price_as_of"] == (max(price_dates) if price_dates else None)
+    if "sic_names" in payload:
+        present_sics = {str(r["sic"]) for r in rows if r.get("sic") is not None}
+        assert set(sliced["sic_names"]) <= present_sics
 
 
 _SIC_DIVISION_RANGES: tuple[tuple[int, int, str], ...] = (

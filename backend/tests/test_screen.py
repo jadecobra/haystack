@@ -19,7 +19,6 @@ from app.screen import (
     OE_NOTE_NO_NI,
     build_payload,
     load_universe,
-    rank_rows,
     screen_build,
     slice_payload,
     universe_for_slug,
@@ -295,16 +294,6 @@ class ScreenRankingTests(unittest.TestCase):
         self.assertEqual(row["oe_basis_note"], OE_BASIS_FINANCIAL)
         self.assertEqual(row["oe_yield_basis"], "latest")
         self.assertAlmostEqual(row["oe_yield_cons"], 0.2)
-
-    def test_rank_rows_high_to_low(self):
-        ranked = rank_rows(
-            [
-                {"ticker": "B", "oe_yield": 0.1},
-                {"ticker": "A", "oe_yield": 0.5},
-                {"ticker": "C", "oe_yield": None},
-            ]
-        )
-        self.assertEqual([r["ticker"] for r in ranked], ["A", "B", "C"])
 
     def test_fail_soft_keeps_previous_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
