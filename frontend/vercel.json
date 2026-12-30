@@ -4,5 +4,11 @@
     "deploymentEnabled": {
       "main": false
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/newsletter/weekly",
+      "schedule": "0 23 * * 5"
+    }
+  ]
 }
