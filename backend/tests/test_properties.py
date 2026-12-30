@@ -15,6 +15,7 @@ from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from app import (
+    backtest,
     quote,
     screen,
     share_classes,
@@ -25,6 +26,7 @@ from app import (
 )
 from app.classification import sic_division
 from app.edgar import (
+    _LATEST_FILED_KEY,
     MATERIAL_INTEREST_PCT_OF_REVENUE,
     _compose_capex,
     _owner_earnings,
@@ -3914,3 +3916,238 @@ def test_parse_yahoo_splits_valid_entries_parse_ratio_and_skip_malformed(
     parsed = quote._parse_yahoo_splits(payload)
     _assert_valid_yahoo_splits(parsed)
     assert parsed == expected
+
+
+_BACKTEST_NAV = st.floats(
+    min_value=1e-4,
+    max_value=1e9,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_BACKTEST_NON_NEG_NAV = st.floats(
+    min_value=0.0,
+    max_value=1e9,
+    allow_nan=False,
+    allow_infinity=False,
+)
+_BACKTEST_TAXONOMIES = ("us-gaap", "dei", "ifrs-full")
+_BACKTEST_TAGS = ("Revenues", "NetIncomeLoss", "Assets", "Cash")
+_BACKTEST_UNITS = ("USD", "shares")
+_BACKTEST_TICKERS = ("AAA", "BBB", "CCC", "DDD")
+
+
+@st.composite
+def _companyfacts_for_cutoff(
+    draw: st.DrawFn,
+) -> tuple[date, dict[str, Any], dict[str, Any]]:
+    as_of = draw(st.dates(min_value=date(2005, 1, 1), max_value=date(2030, 12, 31)))
+    cutoff = as_of.isoformat()
+    facts: dict[str, Any] = {}
+    expected_facts: dict[str, Any] = {}
+
+    taxonomies = draw(
+        st.lists(st.sampled_from(_BACKTEST_TAXONOMIES), max_size=3, unique=True)
+    )
+    for taxonomy in taxonomies:
+        tags = draw(st.lists(st.sampled_from(_BACKTEST_TAGS), max_size=4, unique=True))
+        raw_tags: dict[str, Any] = {}
+        kept_tags: dict[str, Any] = {}
+        for tag in tags:
+            units = draw(
+                st.lists(st.sampled_from(_BACKTEST_UNITS), max_size=2, unique=True)
+            )
+            raw_units: dict[str, Any] = {}
+            kept_units: dict[str, list[dict[str, Any]]] = {}
+            for unit_name in units:
+                entries = draw(
+                    st.lists(
+                        st.fixed_dictionaries(
+                            {
+                                "val": _FINITE_AMOUNT,
+                                "fy": _YEAR,
+                                "filed": st.one_of(
+                                    st.none(),
+                                    st.integers(min_value=-1800, max_value=1800).map(
+                                        lambda d: (as_of + timedelta(days=d)).isoformat()
+                                    ),
+                                    st.just(cutoff),
+                                    st.just(f"{cutoff}T23:59:59Z"),
+                                ),
+                            }
+                        ),
+                        max_size=6,
+                    )
+                )
+                if draw(st.booleans()):
+                    entries = [
+                        {k: v for k, v in entry.items() if k != "filed"}
+                        if entry["filed"] is None
+                        else entry
+                        for entry in entries
+                    ]
+                raw_units[unit_name] = entries
+                kept = [
+                    entry
+                    for entry in entries
+                    if isinstance(filed := entry.get("filed"), str)
+                    and filed[:10] <= cutoff
+                ]
+                if kept:
+                    kept_units[unit_name] = kept
+            label = f"{tag} label"
+            raw_tags[tag] = {"label": label, "units": raw_units}
+            if kept_units:
+                kept_tags[tag] = {"label": label, "units": kept_units}
+        facts[taxonomy] = raw_tags
+        if kept_tags:
+            expected_facts[taxonomy] = kept_tags
+
+    companyfacts: dict[str, Any] = {
+        "cik": draw(st.integers(min_value=1, max_value=999999)),
+        "entityName": draw(st.text(max_size=24)),
+        "facts": facts,
+    }
+    if draw(st.booleans()):
+        companyfacts[_LATEST_FILED_KEY] = cutoff
+    return as_of, companyfacts, expected_facts
+
+
+@settings(deadline=None, max_examples=100)
+@given(case=_companyfacts_for_cutoff())
+def test_filter_companyfacts_by_date_drops_future_and_preserves_on_or_before(
+    case: tuple[date, dict[str, Any], dict[str, Any]],
+) -> None:
+    as_of, companyfacts, expected_facts = case
+    original = copy.deepcopy(companyfacts)
+    filtered = backtest.filter_companyfacts_by_date(companyfacts, as_of)
+
+    assert companyfacts == original
+    assert _LATEST_FILED_KEY not in filtered
+    assert filtered["cik"] == original["cik"]
+    assert filtered["entityName"] == original["entityName"]
+    assert filtered["facts"] == expected_facts
+
+
+@settings(deadline=None, max_examples=100)
+@given(nav_series=st.lists(_BACKTEST_NON_NEG_NAV, min_size=0, max_size=40))
+def test_compute_max_drawdown_stays_within_unit_interval(
+    nav_series: list[float],
+) -> None:
+    drawdown = backtest.compute_max_drawdown(nav_series)
+    assert -1.0 <= drawdown <= 0.0
+    if not nav_series:
+        assert drawdown == 0.0
+
+
+@settings(deadline=None, max_examples=100)
+@given(nav_series=st.lists(_BACKTEST_NAV, min_size=0, max_size=40).map(sorted))
+def test_compute_max_drawdown_is_zero_for_non_decreasing_positive_nav(
+    nav_series: list[float],
+) -> None:
+    assert backtest.compute_max_drawdown(nav_series) == 0.0
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    nav_start=_BACKTEST_NAV,
+    nav_end=_BACKTEST_NAV,
+    years=st.integers(min_value=1, max_value=100),
+)
+def test_compute_cagr_matches_formula(
+    nav_start: float,
+    nav_end: float,
+    years: int,
+) -> None:
+    actual = backtest.compute_cagr(nav_start, nav_end, years)
+    expected = (nav_end / nav_start) ** (1 / years) - 1
+    assert math.isfinite(actual)
+    assert math.isclose(actual, expected, rel_tol=1e-12, abs_tol=1e-12)
+    assert backtest.compute_cagr(nav_start, nav_start, years) == 0.0
+
+
+@settings(deadline=None, max_examples=100)
+@given(
+    total_groups=st.integers(min_value=0, max_value=100),
+    a=st.integers(min_value=-5, max_value=105),
+    b=st.integers(min_value=-5, max_value=105),
+)
+def test_meets_group_coverage_is_monotonic_in_eligible_groups(
+    total_groups: int,
+    a: int,
+    b: int,
+) -> None:
+    lo, hi = (a, b) if a <= b else (b, a)
+    if backtest.meets_group_coverage(lo, total_groups):
+        assert backtest.meets_group_coverage(hi, total_groups)
+    if total_groups <= 0:
+        assert not backtest.meets_group_coverage(hi, total_groups)
+    else:
+        assert not backtest.meets_group_coverage(0, total_groups)
+        assert backtest.meets_group_coverage(total_groups, total_groups)
+
+
+@st.composite
+def _zero_or_unfilled_basket(
+    draw: st.DrawFn,
+) -> tuple[
+    dict[str, float],
+    dict[str, backtest.PriceHistory],
+    list[date],
+    date,
+    date,
+    float,
+]:
+    d_start = draw(st.dates(min_value=date(2005, 1, 1), max_value=date(2028, 12, 31)))
+    hold_span = draw(st.integers(min_value=1, max_value=400))
+    d_end = d_start + timedelta(days=hold_span)
+    hold_dates = sorted(
+        draw(
+            st.lists(
+                st.dates(min_value=d_start + timedelta(days=1), max_value=d_end),
+                max_size=15,
+                unique=True,
+            )
+        )
+    )
+    tickers = draw(
+        st.lists(st.sampled_from(_BACKTEST_TICKERS), max_size=4, unique=True)
+    )
+    weights = {ticker: 0.0 for ticker in tickers}
+    histories: dict[str, backtest.PriceHistory] = {}
+    for ticker in tickers:
+        adjcloses: dict[date, float] = {
+            d_start: draw(_BACKTEST_NAV),
+            d_end: draw(_BACKTEST_NAV),
+        }
+        for d in hold_dates:
+            if d != d_end and draw(st.booleans()):
+                adjcloses[d] = draw(_BACKTEST_NAV)
+        histories[ticker] = backtest.PriceHistory(
+            ticker=ticker,
+            dates=sorted(adjcloses),
+            closes=dict(adjcloses),
+            adjcloses=adjcloses,
+            splits=[],
+        )
+    start_nav = draw(_BACKTEST_NAV)
+    return weights, histories, hold_dates, d_start, d_end, start_nav
+
+
+@settings(deadline=None, max_examples=100)
+@given(case=_zero_or_unfilled_basket())
+def test_daily_basket_nav_is_constant_when_weights_are_zero_or_unfilled(
+    case: tuple[
+        dict[str, float],
+        dict[str, backtest.PriceHistory],
+        list[date],
+        date,
+        date,
+        float,
+    ],
+) -> None:
+    weights, histories, hold_dates, d_start, d_end, start_nav = case
+    daily_nav, hold_return = backtest._daily_basket_nav(
+        weights, histories, hold_dates, d_start, d_end, start_nav
+    )
+    assert daily_nav == [start_nav] * len(hold_dates)
+    assert hold_return == 0.0
