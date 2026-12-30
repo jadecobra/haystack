@@ -13,7 +13,15 @@ import pytest
 from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
-from app import screen, share_classes, sic_peers, sources, sp1500_map, us_taxonomy
+from app import (
+    quote,
+    screen,
+    share_classes,
+    sic_peers,
+    sources,
+    sp1500_map,
+    us_taxonomy,
+)
 from app.classification import sic_division
 from app.edgar import (
     MATERIAL_INTEREST_PCT_OF_REVENUE,
@@ -3561,3 +3569,135 @@ def test_us_taxonomy_diff_summary_ignores_metadata_and_date(
         **extra_meta,
     }
     assert us_taxonomy.diff_summary(old, new) == []
+
+
+_JSON_SCALAR = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.integers(),
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.text(max_size=24),
+)
+_JSON_VALUE: st.SearchStrategy[Any] = st.recursive(
+    _JSON_SCALAR,
+    lambda children: st.one_of(
+        st.lists(children, max_size=4),
+        st.dictionaries(st.text(max_size=12), children, max_size=4),
+    ),
+    max_leaves=20,
+)
+_SPLIT_FIELD_VALUE = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.integers(),
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.sampled_from(
+        ("", "0", "-1", "2", "1.5", "nan", "inf", "-inf", "1e309", "bad")
+    ),
+    st.text(max_size=16),
+    st.lists(st.integers(), max_size=2),
+    st.dictionaries(st.text(max_size=4), st.integers(), max_size=2),
+)
+_POSITIVE_SPLIT_TERM = st.one_of(
+    st.integers(min_value=1, max_value=10**6),
+    st.floats(min_value=1e-6, max_value=1e6, allow_nan=False, allow_infinity=False),
+)
+_SPLIT_TIMESTAMP = st.integers(min_value=-2_208_988_800, max_value=4_102_444_800)
+
+
+def _assert_valid_yahoo_splits(parsed: list[Split]) -> None:
+    for split in parsed:
+        assert isinstance(split, Split)
+        assert type(split.ex_date) is date
+        assert math.isfinite(split.ratio)
+        assert split.ratio > 0
+    assert [split.ex_date for split in parsed] == sorted(
+        split.ex_date for split in parsed
+    )
+
+
+@settings(deadline=None, max_examples=100)
+@given(payload=_JSON_VALUE)
+def test_parse_yahoo_splits_arbitrary_json_never_raises(payload: Any) -> None:
+    parsed = quote._parse_yahoo_splits(payload)
+    _assert_valid_yahoo_splits(parsed)
+
+
+@st.composite
+def _yahoo_split_entries(draw: st.DrawFn) -> dict[str, Any]:
+    count = draw(st.integers(min_value=0, max_value=10))
+    raw_splits: dict[str, Any] = {}
+    for idx in range(count):
+        if draw(st.booleans()):
+            raw_splits[f"e{idx}"] = draw(
+                st.one_of(_JSON_SCALAR, st.lists(st.integers(), max_size=2))
+            )
+            continue
+        entry: dict[str, Any] = {}
+        for field in ("date", "numerator", "denominator"):
+            if draw(st.booleans()):
+                entry[field] = draw(_SPLIT_FIELD_VALUE)
+        raw_splits[f"e{idx}"] = entry
+    return raw_splits
+
+
+@settings(deadline=None, max_examples=100)
+@given(raw_splits=_yahoo_split_entries())
+def test_parse_yahoo_splits_arbitrary_entries_return_valid_sorted_splits(
+    raw_splits: dict[str, Any],
+) -> None:
+    payload = {"chart": {"result": [{"events": {"splits": raw_splits}}]}}
+    parsed = quote._parse_yahoo_splits(payload)
+    _assert_valid_yahoo_splits(parsed)
+
+
+@st.composite
+def _mixed_yahoo_splits_payload(
+    draw: st.DrawFn,
+) -> tuple[dict[str, Any], list[Split]]:
+    count = draw(st.integers(min_value=0, max_value=10))
+    raw_splits: dict[str, Any] = {}
+    expected: list[Split] = []
+    for idx in range(count):
+        key = f"s{idx}"
+        if draw(st.booleans()):
+            ts = draw(_SPLIT_TIMESTAMP)
+            num = draw(_POSITIVE_SPLIT_TERM)
+            den = draw(_POSITIVE_SPLIT_TERM)
+            raw_splits[key] = {"date": ts, "numerator": num, "denominator": den}
+            expected.append(
+                Split(
+                    datetime.fromtimestamp(ts, tz=UTC).date(),
+                    float(num) / float(den),
+                )
+            )
+        else:
+            raw_splits[key] = draw(
+                st.one_of(
+                    st.none(),
+                    st.text(max_size=8),
+                    st.just({"date": 1795185000, "numerator": 0, "denominator": 1}),
+                    st.just({"date": 1795185000, "numerator": True, "denominator": 1}),
+                    st.just({"date": 1795185000, "numerator": 2, "denominator": -1}),
+                    st.just({"date": "bad", "numerator": 2, "denominator": 1}),
+                    st.just(
+                        {"date": 1795185000, "numerator": 1e308, "denominator": 1e-308}
+                    ),
+                    st.just(
+                        {"date": 1795185000, "numerator": 1e-308, "denominator": 1e308}
+                    ),
+                )
+            )
+    expected.sort(key=lambda s: s.ex_date)
+    return {"chart": {"result": [{"events": {"splits": raw_splits}}]}}, expected
+
+
+@settings(deadline=None, max_examples=100)
+@given(case=_mixed_yahoo_splits_payload())
+def test_parse_yahoo_splits_valid_entries_parse_ratio_and_skip_malformed(
+    case: tuple[dict[str, Any], list[Split]],
+) -> None:
+    payload, expected = case
+    parsed = quote._parse_yahoo_splits(payload)
+    _assert_valid_yahoo_splits(parsed)
+    assert parsed == expected
