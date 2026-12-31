@@ -56,7 +56,7 @@ const noDebtSnapshot = noDebtRun ? toSnapshot(noDebtRun) : undefined;
 export default function BacktestPage() {
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-zinc-500">
+      <p className="mb-6 text-sm text-muted-2">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href="/sectors">Top by GICS sector</TextLink>

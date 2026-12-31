@@ -114,7 +114,7 @@ export function ScreenView(props: ScreenViewProps) {
       <span key="oe-yield" data-testid="screen-oe-yield">
         {fmtPct(row.oe_yield)}
         {row.oe_yield != null && row.oe_basis_note ? (
-          <span className="ml-1 text-xs text-zinc-500">{row.oe_basis_note}</span>
+          <span className="ml-1 text-xs text-muted-2">{row.oe_basis_note}</span>
         ) : null}
       </span>,
       fmtMoney(row.oe_per_share),
@@ -144,7 +144,7 @@ export function ScreenView(props: ScreenViewProps) {
 
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-zinc-500">
+      <p className="mb-6 text-sm text-muted-2">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href={activeIndex === "sp1500" ? "/sectors?index=sp1500" : "/sectors"}>
@@ -234,7 +234,7 @@ export function ScreenView(props: ScreenViewProps) {
               </div>
               {debtNone ? (
                 <p
-                  className="text-sm text-zinc-500 mt-2"
+                  className="text-sm text-muted-2 mt-2"
                   data-testid="screen-debt-caveat"
                 >
                   {debtCaveat(unknownExcluded)}

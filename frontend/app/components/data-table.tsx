@@ -172,7 +172,7 @@ const DataTable = ({
                               "whitespace-nowrap border-l border-edge/40",
                               cellIndex % 2 === 1 && "bg-zinc-400/[0.04]"
                             ),
-                        loading && cell === "—" && cellIndex === 0 && "text-zinc-500"
+                        loading && cell === "—" && cellIndex === 0 && "text-muted-2"
                       )}
                     >
                       {showSkeleton ? (
