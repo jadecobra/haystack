@@ -896,8 +896,17 @@ function fixtureAnalyzeAllowed(env) {
 
 function analyzeSourceReady(text, allowFixture) {
   if (!text) return false;
-  if (text.includes('source : EDGAR')) return true;
-  return allowFixture === true && text.includes('source : FIXTURE');
+  if (
+    text.includes('Source: SEC filings (EDGAR)') ||
+    text.includes('source : EDGAR')
+  ) {
+    return true;
+  }
+  return (
+    allowFixture === true &&
+    (text.includes('Source: SEC filings (FIXTURE)') ||
+      text.includes('source : FIXTURE'))
+  );
 }
 
 module.exports = {
@@ -1213,7 +1222,9 @@ if (require.main === module) (async () => {
       const html = await page.content();
       fs.writeFileSync(path.join(outDir, 'after-click.html'), html);
       await page.screenshot({ path: path.join(outDir, 'after-click.png'), fullPage: true, caret: 'initial' });
-      const hasTable = html.includes('Financial Metrics');
+      const hasTable =
+        html.includes('Financial Metrics') ||
+        html.includes('data-testid="sec-source-link"');
       const readyGroups = await page.locator('th[scope="colgroup"]').count();
       fs.writeFileSync(
         path.join(outDir, 'after-click.meta.txt'),
