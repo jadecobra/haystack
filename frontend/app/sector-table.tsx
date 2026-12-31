@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
-import { DataTable, DisclosureButton } from "./components";
+import { Button, DataTable, DisclosureButton, TextLink } from "./components";
+import { cn } from "./utils/cn";
 import { debtCaveat, debtFilterSummary, isFinancialsSector } from "@/lib/debtFilter";
 import {
   DEBT_CELL_INDEX,
@@ -26,6 +26,12 @@ import {
   type SectorTopData,
 } from "@/lib/sectorTable";
 
+function filterChipClass(active: boolean): string {
+  return active
+    ? "border-edge-control bg-surface-active text-strong text-xs"
+    : "border-edge-strong bg-transparent text-body hover:bg-surface-hover hover:text-strong text-xs";
+}
+
 function renderScopeToggle(
   hasSp1500: boolean,
   effectiveScope: SectorScope,
@@ -40,20 +46,18 @@ function renderScopeToggle(
       data-testid="sector-scope-toggle"
     >
       {(["sp500", "sp1500"] as const).map((scope) => (
-        <button
+        <Button
           key={scope}
           type="button"
+          size="sm"
+          variant="secondary"
           aria-pressed={effectiveScope === scope}
           data-testid={`sector-scope-${scope}`}
           onClick={() => onSelect(scope)}
-          className={`min-h-6 min-w-6 text-xs rounded border px-2 py-1 ${
-            effectiveScope === scope
-              ? "border-zinc-400 bg-zinc-800 text-zinc-100"
-              : "border-zinc-600 text-zinc-300 hover:text-zinc-100"
-          }`}
+          className={filterChipClass(effectiveScope === scope)}
         >
           {indexLabel(scope)}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -68,19 +72,17 @@ function replaceDebtQuery(debtNone: boolean) {
 
 function renderDebtToggle(debtNone: boolean, onToggle: () => void, testId: string) {
   return (
-    <button
+    <Button
       type="button"
+      size="sm"
+      variant="secondary"
       aria-pressed={debtNone}
       data-testid={testId}
       onClick={onToggle}
-      className={`min-h-6 min-w-6 text-xs rounded border px-2 py-1 ${
-        debtNone
-          ? "border-zinc-400 bg-zinc-800 text-zinc-100"
-          : "border-zinc-600 text-zinc-300 hover:text-zinc-100"
-      }`}
+      className={filterChipClass(debtNone)}
     >
       No debt
-    </button>
+    </Button>
   );
 }
 
@@ -89,7 +91,7 @@ function renderOeYieldCell(row: SectorRow, text: string, testId: string) {
     <span key="oe-yield" data-testid={testId}>
       {text}
       {row.oe_yield != null && row.oe_basis_note ? (
-        <span className="ml-1 text-xs text-muted-2">{row.oe_basis_note}</span>
+        <span className="ml-1 text-xs text-subtle">{row.oe_basis_note}</span>
       ) : null}
     </span>
   );
@@ -148,31 +150,34 @@ export function SectorTable({
     const active = sortKey === key;
     headerAriaSort.push(active ? "descending" : "none");
     return (
-      <button
+      <Button
         key={header}
         type="button"
+        variant="ghost"
+        size="sm"
         onClick={() => setSortKey(key)}
-        className={active ? "text-white" : "hover:text-white"}
+        className={cn(
+          "px-1 py-0 font-semibold",
+          active ? "text-strong" : "text-muted hover:text-strong",
+        )}
       >
         {header}
-      </button>
+      </Button>
     );
   });
   const headers = effectiveScope === "sp1500" ? [...baseHeaders, "Index"] : baseHeaders;
 
   const rows = shown.map((row) => {
     const cells = [
-      <Link
+      <TextLink
         key={row.ticker}
         href={`/${row.ticker}`}
         data-testid="sector-row-link"
         aria-current={row.ticker === current ? "true" : undefined}
-        className={`underline underline-offset-4 hover:text-white ${
-          row.ticker === current ? "font-bold text-white" : "text-zinc-200"
-        }`}
+        className={row.ticker === current ? "font-bold text-strong" : "text-body"}
       >
         {row.ticker}
-      </Link>,
+      </TextLink>,
       ...sectorCells(row).map((text, i) => {
         if (i === OE_YIELD_CELL_INDEX) {
           return renderOeYieldCell(row, text, "sector-oe-yield");
@@ -182,7 +187,7 @@ export function SectorTable({
           return (
             <span key="price" data-testid="sector-price" title={cell.title ?? undefined}>
               {cell.amount}
-              {cell.asOf ? <span className="ml-1 text-xs text-muted-2">{cell.asOf}</span> : null}
+              {cell.asOf ? <span className="ml-1 text-xs text-subtle">{cell.asOf}</span> : null}
             </span>
           );
         }
@@ -214,13 +219,13 @@ export function SectorTable({
         : null;
   const widen =
     group.level === "sub_industry" && group.sector && widenHref ? (
-      <Link
+      <TextLink
         href={widenHref}
         data-testid="sector-widen-link"
-        className="underline underline-offset-4 text-zinc-300 hover:text-white"
+        className="text-body"
       >
         Widen to {group.sector}
-      </Link>
+      </TextLink>
     ) : null;
 
   const Heading = data.kind === "slug" ? "h2" : "h3";
@@ -228,7 +233,7 @@ export function SectorTable({
   return (
     <section className="mt-6 text-left" data-testid="sector-table" data-level={group.level}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-        <Heading className="text-base sm:text-lg text-zinc-300" data-testid="sector-table-heading">
+        <Heading className="text-role-card text-body" data-testid="sector-table-heading">
           {onToggle ? (
             <DisclosureButton sectionId="sector" open={open} onToggle={onToggle}>
               {sectorTableHeading(data.kind, group, effectiveScope)}
@@ -246,24 +251,24 @@ export function SectorTable({
       </div>
       {open ? (
         <>
-          <p className="text-sm text-muted-2 mb-2" data-testid="sector-table-note">
+          <p className="text-role-caption text-subtle mb-2" data-testid="sector-table-note">
             {effectiveDebtNone
               ? `${shown.length} of ${group.rows.length} names${data.priceAsOf ? ` · daily snapshot, prices as of ${data.priceAsOf}` : " · daily snapshot"}`
               : sectorTableNote(group, data.priceAsOf)}
             {widen ? <> · {widen}</> : null}
           </p>
           {effectiveDebtNone ? (
-            <p className="text-sm text-muted-2 mb-2" data-testid="sector-debt-caveat">
+            <p className="text-role-caption text-subtle mb-2" data-testid="sector-debt-caveat">
               {debtCaveat(debtSummary.unknownExcluded)}
             </p>
           ) : null}
           {ownMissingNote ? (
-            <p className="text-sm text-muted-2 mb-2" data-testid="sector-table-own-missing">
+            <p className="text-role-caption text-subtle mb-2" data-testid="sector-table-own-missing">
               {ownMissingNote}
             </p>
           ) : null}
           {effectiveDebtNone && shown.length === 0 ? (
-            <p className="text-sm text-zinc-400" data-testid="sector-debt-empty">
+            <p className="text-role-caption text-muted" data-testid="sector-debt-empty">
               No debt-free names in this group.
             </p>
           ) : (
@@ -316,23 +321,23 @@ export function SectorTopTable({
   const rows = entries.map(({ sector, href, top }) => ({
     kind: "data" as const,
     cells: [
-      <Link
+      <TextLink
         key={sector}
         href={href}
         data-testid="sector-top-group-link"
-        className="underline underline-offset-4 text-zinc-200 hover:text-white"
+        className="text-body"
       >
         {sector}
-      </Link>,
+      </TextLink>,
       top ? (
-        <Link
+        <TextLink
           key={top.ticker}
           href={`/${top.ticker}`}
           data-testid="sector-top-ticker-link"
-          className="underline underline-offset-4 text-zinc-200 hover:text-white"
+          className="text-body"
         >
           {top.ticker}
-        </Link>
+        </TextLink>
       ) : (
         "—"
       ),
@@ -348,7 +353,7 @@ export function SectorTopTable({
   return (
     <section className="mt-6 text-left" data-testid="sector-top-table">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-        <h2 className="text-base sm:text-lg text-zinc-300" data-testid="sector-top-heading">
+        <h2 className="text-role-card text-body" data-testid="sector-top-heading">
           {indexLabel(effectiveScope)} · {entries.length} GICS sectors, by conservative OE yield
         </h2>
         <div className="flex flex-wrap items-center gap-2">
@@ -356,11 +361,11 @@ export function SectorTopTable({
           {scopeToggle}
         </div>
       </div>
-      <p className="text-sm text-muted-2 mb-3" data-testid="sector-top-note">
+      <p className="text-role-caption text-subtle mb-3" data-testid="sector-top-note">
         {debtNone ? `${debtView.debtFreeCount} of ${debtView.total} names · ${priceNote}` : priceNote}
       </p>
       {debtNone ? (
-        <p className="text-sm text-muted-2 mb-3" data-testid="sector-top-debt-caveat">
+        <p className="text-role-caption text-subtle mb-3" data-testid="sector-top-debt-caveat">
           {debtCaveat(debtView.unknownExcluded)}
         </p>
       ) : null}

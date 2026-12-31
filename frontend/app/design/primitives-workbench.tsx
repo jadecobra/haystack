@@ -6,6 +6,12 @@ import {
   Card,
   DisclosureButton,
   Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   TextLink,
 } from "../components";
 
@@ -260,6 +266,64 @@ export function PrimitivesWorkbench() {
           </div>
         </Card>
       </div>
+
+      <Card variant="raised" className="space-y-4">
+        <div className="space-y-1">
+          <h3 className="text-role-card text-strong">Table</h3>
+          <p className="text-role-caption text-muted">
+            Responsive horizontal scroll wrapper, semantic borders, 4px-scale cell padding,{" "}
+            <code className="font-mono text-body">scope</code> and{" "}
+            <code className="font-mono text-body">aria-sort</code> pass-through, and{" "}
+            <code className="font-mono text-body">tabular-nums</code> numeric alignment.
+          </p>
+        </div>
+        <Table framed data-testid="design-table-sample">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell scope="col">Ticker</TableHeaderCell>
+              <TableHeaderCell scope="col" bordered>
+                Company
+              </TableHeaderCell>
+              <TableHeaderCell scope="col" aria-sort="descending" bordered>
+                OE yield
+              </TableHeaderCell>
+              <TableHeaderCell scope="col" bordered>
+                Prior close
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            <TableRow variant="even">
+              <TableCell>
+                <TextLink href="/AAPL" className="text-strong">
+                  AAPL
+                </TextLink>
+              </TableCell>
+              <TableCell bordered>Apple Inc.</TableCell>
+              <TableCell bordered striped numeric>
+                3.21%
+              </TableCell>
+              <TableCell bordered numeric>
+                $228.50
+              </TableCell>
+            </TableRow>
+            <TableRow variant="odd">
+              <TableCell>
+                <TextLink href="/MSFT" className="text-strong">
+                  MSFT
+                </TextLink>
+              </TableCell>
+              <TableCell bordered>Microsoft Corporation</TableCell>
+              <TableCell bordered striped numeric>
+                2.45%
+              </TableCell>
+              <TableCell bordered numeric>
+                $415.20
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }

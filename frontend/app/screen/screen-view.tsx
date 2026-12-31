@@ -1,7 +1,6 @@
 "use client";
 
-import { Card, DataTable, PageShell, TextLink } from "../components";
-import Link from "next/link";
+import { Button, Card, DataTable, PageShell, TextLink } from "../components";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { debtCaveat, debtFilterSummary, isFinancialsSector, parseDebtNone } from "@/lib/debtFilter";
@@ -34,6 +33,12 @@ function skeletonRows(columnCount: number): Array<{ kind: "data"; cells: ReactNo
     kind: "data" as const,
     cells: dash,
   }));
+}
+
+function filterChipClass(active: boolean): string {
+  return active
+    ? "border-edge-control bg-surface-active text-strong"
+    : "border-edge-strong bg-transparent text-body hover:bg-surface-hover hover:text-strong";
 }
 
 export type ScreenViewProps =
@@ -103,18 +108,18 @@ export function ScreenView(props: ScreenViewProps) {
   const rows = shownRows.map((row, index) => {
     const cells: ReactNode[] = [
       String(index + 1),
-      <Link
+      <TextLink
         key={row.ticker}
         href={`/${row.ticker}`}
-        className="underline underline-offset-4 text-zinc-100 hover:text-white"
+        className="text-strong"
       >
         {row.ticker}
-      </Link>,
+      </TextLink>,
       row.name ?? "—",
       <span key="oe-yield" data-testid="screen-oe-yield">
         {fmtPct(row.oe_yield)}
         {row.oe_yield != null && row.oe_basis_note ? (
-          <span className="ml-1 text-xs text-muted-2">{row.oe_basis_note}</span>
+          <span className="ml-1 text-xs text-subtle">{row.oe_basis_note}</span>
         ) : null}
       </span>,
       fmtMoney(row.oe_per_share),
@@ -144,50 +149,48 @@ export function ScreenView(props: ScreenViewProps) {
 
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-muted-2">
+      <p className="mb-6 text-role-caption text-subtle">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href={activeIndex === "sp1500" ? "/sectors?index=sp1500" : "/sectors"}>
           Top by sector
         </TextLink>
       </p>
-      <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">{heading}</h1>
+      <h1 className="text-role-display text-strong mb-4">{heading}</h1>
       <div
-        className="flex flex-wrap items-center gap-1.5 mb-4"
+        className="flex flex-wrap items-center gap-2 mb-4"
         role="group"
         aria-label="Index universe"
         data-testid="screen-index-toggle"
       >
         {SCREEN_INDEXES.map((idx) => (
-          <button
+          <Button
             key={idx}
             type="button"
+            size="sm"
+            variant="secondary"
             aria-pressed={activeIndex === idx}
             data-testid={`screen-index-${idx}`}
             onClick={() => selectIndex(idx)}
-            className={`text-sm rounded border px-2.5 py-1 ${
-              activeIndex === idx
-                ? "border-zinc-400 bg-zinc-800 text-zinc-100"
-                : "border-zinc-600 text-zinc-300 hover:text-zinc-100"
-            }`}
+            className={filterChipClass(activeIndex === idx)}
           >
             {indexLabel(idx)}
-          </button>
+          </Button>
         ))}
       </div>
       {data ? (
         <p
-          className="text-xl sm:text-3xl text-zinc-200 mb-3"
+          className="text-xl sm:text-3xl text-body mb-3"
           data-testid="screen-as-of"
         >
           Prices as of {data.priceAsOf ?? "—"}
-          <span className="block text-base sm:text-xl text-zinc-400 mt-1">
+          <span className="block text-role-body sm:text-xl text-muted mt-1">
             {formatBuiltLabel(data.builtAt)}
           </span>
         </p>
       ) : waiting ? (
         <p
-          className="text-sm sm:text-base text-zinc-400 mb-3 inline-flex items-center gap-2"
+          className="text-role-caption sm:text-role-body text-muted mb-3 inline-flex items-center gap-2"
           data-testid="screen-wait-status"
           aria-live="polite"
         >
@@ -195,7 +198,7 @@ export function ScreenView(props: ScreenViewProps) {
           {WAIT_STATUS}
         </p>
       ) : null}
-      <p className="text-zinc-400 mb-6 text-sm sm:text-base">
+      <p className="text-muted mb-6 text-role-caption sm:text-role-body">
         {data?.caveat ?? DEFAULT_CAVEAT}
       </p>
       {!waiting && (data?.stale || data?.error || loadError) && (
@@ -211,30 +214,28 @@ export function ScreenView(props: ScreenViewProps) {
           {data ? (
             <div className="mb-3">
               <div className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-zinc-400">
+                <p className="text-role-caption text-muted">
                   {filtered
                     ? `${shownRows.length} of ${pricedRows.length} names`
                     : `${pricedRows.length} names`}
                   {` · ${indexLabel(activeIndex)} constituents (list may lag index changes)`}
                   {skipped > 0 ? ` · ${skipped} skipped` : ""}
                 </p>
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant="secondary"
                   aria-pressed={debtNone}
                   data-testid="screen-debt-toggle"
                   onClick={toggleDebt}
-                  className={`text-sm rounded border px-2 py-1 ${
-                    debtNone
-                      ? "border-zinc-400 bg-zinc-800 text-zinc-100"
-                      : "border-zinc-600 text-zinc-300 hover:text-zinc-100"
-                  }`}
+                  className={filterChipClass(debtNone)}
                 >
                   No debt
-                </button>
+                </Button>
               </div>
               {debtNone ? (
                 <p
-                  className="text-sm text-muted-2 mt-2"
+                  className="text-role-caption text-subtle mt-2"
                   data-testid="screen-debt-caveat"
                 >
                   {debtCaveat(unknownExcluded)}
@@ -244,7 +245,7 @@ export function ScreenView(props: ScreenViewProps) {
           ) : null}
           {sectorFilter ? (
             <p
-              className="text-sm text-zinc-300 mb-3"
+              className="text-role-caption text-body mb-3"
               data-testid="screen-sector-filter"
             >
               Sector: {sectorFilter} · <TextLink href="/screen">clear</TextLink>
@@ -254,13 +255,13 @@ export function ScreenView(props: ScreenViewProps) {
             </p>
           ) : null}
           {sicFilter != null ? (
-            <p className="text-sm text-zinc-300 mb-3" data-testid="screen-sic-filter">
+            <p className="text-role-caption text-body mb-3" data-testid="screen-sic-filter">
               Industry: {sicName ?? `SIC ${sicFilter}`}
               {sicName ? ` (SIC ${sicFilter})` : ""} · <TextLink href="/screen">clear</TextLink>
             </p>
           ) : null}
           {screenSummary ? (
-            <p className="text-sm sm:text-base text-zinc-300 mb-3" data-testid="screen-summary">
+            <p className="text-role-caption sm:text-role-body text-body mb-3" data-testid="screen-summary">
               {screenSummary}
             </p>
           ) : null}
@@ -273,17 +274,17 @@ export function ScreenView(props: ScreenViewProps) {
       )}
       {data && unranked.length > 0 ? (
         <section className="mt-8 text-left" data-testid="screen-unranked">
-          <h2 className="text-lg font-semibold mb-3">Not ranked ({unranked.length})</h2>
-          <ul className="space-y-2 text-sm text-zinc-300">
+          <h2 className="text-role-card text-strong mb-3">Not ranked ({unranked.length})</h2>
+          <ul className="space-y-2 text-role-caption text-body">
             {unranked.map((item) => (
               <li key={item.ticker} data-testid="screen-unranked-row">
-                <Link
+                <TextLink
                   href={`/${item.ticker}`}
-                  className="underline underline-offset-4 text-zinc-100 hover:text-white"
+                  className="text-strong"
                 >
                   {item.ticker}
-                </Link>
-                {item.name ? <span className="text-zinc-400"> {item.name}</span> : null}
+                </TextLink>
+                {item.name ? <span className="text-muted"> {item.name}</span> : null}
                 <span> — {item.reason}</span>
               </li>
             ))}

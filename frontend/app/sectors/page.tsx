@@ -45,20 +45,20 @@ export default async function SectorsPage({
 
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-muted-2">
+      <p className="mb-6 text-role-caption text-subtle">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href={screenHref}>{indexLabel(initialScope)} screen</TextLink>
         {" · "}
         <TextLink href="/backtest">Backtest</TextLink>
       </p>
-      <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">Top by GICS sector</h1>
-      <p className="text-zinc-400 mb-6 text-sm sm:text-base">
+      <h1 className="text-role-display text-strong mb-4">Top by GICS sector</h1>
+      <p className="text-muted mb-6 text-role-caption sm:text-role-body">
         One top name per GICS sector, ranked by conservative owner-earnings yield from the daily
         screen snapshot.
       </p>
       <Suspense
-        fallback={<p className="text-zinc-400" data-testid="sector-top-loading">Working…</p>}
+        fallback={<p className="text-muted" data-testid="sector-top-loading">Working…</p>}
       >
         <TopBySectorTable initialScope={initialScope} initialDebtNone={initialDebtNone} />
       </Suspense>

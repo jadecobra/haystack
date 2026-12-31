@@ -56,17 +56,17 @@ const noDebtSnapshot = noDebtRun ? toSnapshot(noDebtRun) : undefined;
 export default function BacktestPage() {
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-muted-2">
+      <p className="mb-6 text-role-caption text-subtle">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href="/sectors">Top by GICS sector</TextLink>
         {" · "}
         <TextLink href="/screen">S&amp;P 500 screen</TextLink>
       </p>
-      <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">
+      <h1 className="text-role-display text-strong mb-4">
         Backtest growth of $1
       </h1>
-      <p className="text-zinc-400 mb-6 text-sm sm:text-base">
+      <p className="text-muted mb-6 text-role-caption sm:text-role-body">
         Precomputed April-rebalance growth of $1 for top GICS sector owner-earnings yield picks,
         SPY, and the all-eligible equal-weight baseline.
       </p>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Card } from "../components";
+import { Button, Card } from "../components";
 import {
   computeBacktestWindow,
   selectableBacktestYears,
@@ -80,14 +80,14 @@ function GrowthChart({ series }: { series: BacktestSeriesPoint[] }) {
               y1={y}
               x2={width - padRight}
               y2={y}
-              stroke="#27272a"
+              stroke="var(--lm-edge)"
               strokeWidth={1}
             />
             <text
               x={padLeft - 8}
               y={y + 4}
               textAnchor="end"
-              fill="#a1a1aa"
+              fill="var(--lm-muted)"
               fontSize="11"
               fontFamily="var(--font-geist-mono), monospace"
             >
@@ -107,7 +107,7 @@ function GrowthChart({ series }: { series: BacktestSeriesPoint[] }) {
             x={x}
             y={height - 10}
             textAnchor={anchor}
-            fill="#a1a1aa"
+            fill="var(--lm-muted)"
             fontSize="11"
             fontFamily="var(--font-geist-mono), monospace"
           >
@@ -118,20 +118,20 @@ function GrowthChart({ series }: { series: BacktestSeriesPoint[] }) {
 
       <polyline
         fill="none"
-        stroke="#a1a1aa"
+        stroke="var(--lm-muted)"
         strokeWidth={2}
         strokeDasharray="6 4"
         points={buildPoints((p) => p.spy)}
       />
       <polyline
         fill="none"
-        stroke="#60a5fa"
+        stroke="var(--lm-chart-baseline)"
         strokeWidth={2.2}
         points={buildPoints((p) => p.baseline)}
       />
       <polyline
         fill="none"
-        stroke="#fafafa"
+        stroke="var(--lm-text-strong)"
         strokeWidth={2.6}
         points={buildPoints((p) => p.portfolio)}
       />
@@ -154,7 +154,7 @@ export function BacktestView({
       {noDebtSnapshot && (
         <label
           htmlFor={noDebtId}
-          className="inline-flex min-h-6 min-w-6 cursor-pointer items-center gap-2 text-sm"
+          className="inline-flex min-h-6 min-w-6 cursor-pointer items-center gap-2 text-role-caption text-body"
         >
           <input
             id={noDebtId}
@@ -162,13 +162,13 @@ export function BacktestView({
             data-testid="backtest-no-debt"
             checked={noDebt}
             onChange={(event) => setNoDebt(event.target.checked)}
-            className="h-4 w-4 shrink-0"
+            className="h-4 w-4 shrink-0 accent-accent lm-focus-ring"
           />
           <span>No debt (zero-debt names only, Financials excluded)</span>
         </label>
       )}
       {noDebt && noDebtSnapshot && (
-        <p data-testid="backtest-no-debt-note" className="text-sm text-muted">
+        <p data-testid="backtest-no-debt-note" className="text-role-caption text-muted">
           Each pick is 1/11 of the portfolio. Sectors with no zero-debt name stay in cash at 0%,
           so the portfolio is often only partly invested.
         </p>
@@ -209,13 +209,13 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
     <div className="space-y-6">
       <Card variant="raised" className="space-y-4">
         <div className="flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1.5 text-sm">
+          <label className="flex flex-col gap-2 text-role-caption">
             <span className="text-muted">Start year</span>
             <select
               data-testid="backtest-start-year"
               value={startYear}
               onChange={(event) => applyRange(Number(event.target.value), endYear)}
-              className="rounded border border-edge-strong bg-surface px-3 py-2 text-foreground text-sm"
+              className="min-h-11 rounded-control-md border border-edge-control bg-surface px-3 py-2 text-role-caption text-strong lm-focus-ring"
             >
               {years.map((year) => (
                 <option key={year} value={year}>
@@ -225,13 +225,13 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5 text-sm">
+          <label className="flex flex-col gap-2 text-role-caption">
             <span className="text-muted">End year</span>
             <select
               data-testid="backtest-end-year"
               value={endYear}
               onChange={(event) => applyRange(startYear, Number(event.target.value))}
-              className="rounded border border-edge-strong bg-surface px-3 py-2 text-foreground text-sm"
+              className="min-h-11 rounded-control-md border border-edge-control bg-surface px-3 py-2 text-role-caption text-strong lm-focus-ring"
             >
               {years.map((year) => (
                 <option key={year} value={year}>
@@ -242,18 +242,19 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
           </label>
 
           {!activeWindow.isFullWindow && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="md"
               data-testid="backtest-reset-window"
               onClick={() => applyRange(defaultStart, defaultEnd)}
-              className="rounded border border-edge-strong px-3 py-2 text-sm text-muted hover:text-foreground hover:border-foreground transition-colors"
             >
               Full period ({defaultStart}–{defaultEnd})
-            </button>
+            </Button>
           )}
         </div>
 
-        <p data-testid="backtest-window-dates" className="text-sm text-muted font-mono">
+        <p data-testid="backtest-window-dates" className="text-role-caption text-muted font-mono">
           {activeWindow.startDate} to {activeWindow.endDate} ({activeWindow.yearsCount} counted years)
         </p>
 
@@ -261,7 +262,7 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
           <p
             role="status"
             data-testid="backtest-window-error"
-            className="text-sm text-danger"
+            className="text-role-caption text-danger"
           >
             {errorMessage}
           </p>
@@ -270,72 +271,72 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card variant="raised" className="space-y-1">
-          <div className="flex items-center gap-2 text-sm text-muted">
-            <span className="inline-block w-3 h-0.5 bg-[#fafafa]" aria-hidden="true" />
+          <div className="flex items-center gap-2 text-role-caption text-muted">
+            <span className="inline-block w-3 h-0.5 bg-strong" aria-hidden="true" />
             <span>Picks (sector top OE yield)</span>
           </div>
           <p
             data-testid="backtest-portfolio-end"
-            className="text-2xl sm:text-3xl font-bold font-mono tabular-nums"
+            className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-strong"
           >
             {fmtDollars(activeWindow.portfolio.endValue)}
           </p>
-          <p data-testid="backtest-portfolio-cagr" className="text-sm text-muted font-mono">
+          <p data-testid="backtest-portfolio-cagr" className="text-role-caption text-muted font-mono tabular-nums">
             {fmtPct(activeWindow.portfolio.cagr)} CAGR
           </p>
         </Card>
 
         <Card variant="raised" className="space-y-1">
-          <div className="flex items-center gap-2 text-sm text-muted">
-            <span className="inline-block w-3 h-0.5 bg-[#60a5fa]" aria-hidden="true" />
+          <div className="flex items-center gap-2 text-role-caption text-muted">
+            <span className="inline-block w-3 h-0.5 bg-chart-baseline" aria-hidden="true" />
             <span>All-eligible baseline</span>
           </div>
           <p
             data-testid="backtest-baseline-end"
-            className="text-2xl sm:text-3xl font-bold font-mono tabular-nums"
+            className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-strong"
           >
             {fmtDollars(activeWindow.baseline.endValue)}
           </p>
-          <p data-testid="backtest-baseline-cagr" className="text-sm text-muted font-mono">
+          <p data-testid="backtest-baseline-cagr" className="text-role-caption text-muted font-mono tabular-nums">
             {fmtPct(activeWindow.baseline.cagr)} CAGR
           </p>
         </Card>
 
         <Card variant="raised" className="space-y-1">
-          <div className="flex items-center gap-2 text-sm text-muted">
+          <div className="flex items-center gap-2 text-role-caption text-muted">
             <span
-              className="inline-block w-3 h-0.5 border-t-2 border-dashed border-[#a1a1aa]"
+              className="inline-block w-3 h-0.5 border-t-2 border-dashed border-muted"
               aria-hidden="true"
             />
             <span>SPY</span>
           </div>
           <p
             data-testid="backtest-spy-end"
-            className="text-2xl sm:text-3xl font-bold font-mono tabular-nums"
+            className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-strong"
           >
             {fmtDollars(activeWindow.spy.endValue)}
           </p>
-          <p data-testid="backtest-spy-cagr" className="text-sm text-muted font-mono">
+          <p data-testid="backtest-spy-cagr" className="text-role-caption text-muted font-mono tabular-nums">
             {fmtPct(activeWindow.spy.cagr)} CAGR
           </p>
         </Card>
       </div>
 
       <Card variant="raised" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span className="font-medium text-foreground">Growth of $1</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-role-caption">
+          <span className="font-medium text-strong">Growth of $1</span>
           <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 h-0.5 bg-[#fafafa]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2">
+              <span className="inline-block w-3 h-0.5 bg-strong" aria-hidden="true" />
               Picks
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-3 h-0.5 bg-[#60a5fa]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2">
+              <span className="inline-block w-3 h-0.5 bg-chart-baseline" aria-hidden="true" />
               Baseline
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-2">
               <span
-                className="inline-block w-3 h-0.5 border-t-2 border-dashed border-[#a1a1aa]"
+                className="inline-block w-3 h-0.5 border-t-2 border-dashed border-muted"
                 aria-hidden="true"
               />
               SPY
@@ -350,7 +351,7 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
             Beat SPY in {activeWindow.beatSpyCount} of {activeWindow.yearsCount} counted years.
           </p>
           {activeWindow.isFullWindow && (
-            <p className="font-mono">
+            <p className="font-mono tabular-nums">
               Full-window daily max drawdown: Picks {fmtPct(snapshot.max_drawdown.portfolio)},
               Baseline {fmtPct(snapshot.max_drawdown.baseline)}, SPY{" "}
               {fmtPct(snapshot.max_drawdown.spy)}
@@ -359,9 +360,9 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
         </div>
       </Card>
 
-      <Card variant="muted" className="space-y-2 text-sm text-muted">
-        <h2 className="text-base font-semibold text-foreground">Caveats and baseline</h2>
-        <ul data-testid="backtest-caveats" className="list-disc pl-5 space-y-1">
+      <Card variant="muted" className="space-y-2 text-role-caption text-muted">
+        <h2 className="text-role-card text-strong">Caveats and baseline</h2>
+        <ul data-testid="backtest-caveats" className="list-disc pl-6 space-y-1">
           <li>The stock list is today&apos;s S&amp;P 500.</li>
           <li>
             Names that left the index are missing, which favors both the picks and the baseline.
