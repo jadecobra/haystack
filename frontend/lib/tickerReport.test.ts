@@ -3,7 +3,11 @@ import { describe, it } from "node:test";
 import { parseAnalysis, type Analysis } from "./analysis.ts";
 import { COMPANY_BLURBS } from "./companyBlurbs.ts";
 import type { PeerRow } from "./peersCopy.ts";
-import { buildTickerReport, getCompanyBlurb } from "./tickerReport.ts";
+import {
+  buildTickerReport,
+  getCompanyBlurb,
+  peersSnapshotNote,
+} from "./tickerReport.ts";
 
 function peerRow(overrides: Partial<PeerRow> = {}): PeerRow {
   return {
@@ -344,5 +348,221 @@ describe("buildTickerReport", () => {
       allNull.history.rows.some((r) => r.fiscalYearEndPrice !== null),
       false,
     );
+  });
+
+  it("overlays live price, yield, basis, and payback onto the current peer row", () => {
+    const report = buildTickerReport(
+      sp1500Analysis({
+        previous_close: 339.98,
+        previous_close_as_of: "2026-12-31",
+        payback: {
+          price: 339.98,
+          oe_per_share_latest: 8.5,
+          oe_per_share_5y_avg: 7.218,
+          oe_avg_years: 5,
+          years_at_latest: 40.0,
+          years_at_5y_avg: 47.1,
+          years_conservative: 47.1,
+          conservative_basis: "5y avg",
+          treasury_years: 21.3,
+          pays_back: true,
+        },
+        peers: {
+          basis: "gics",
+          group: "Information Technology",
+          sub_industry: "Technology Hardware, Storage & Peripherals",
+          fallback: false,
+          total: 8,
+          peers: [],
+          rows: [
+            peerRow({
+              ticker: "AAPL",
+              name: "Apple Inc.",
+              current: true,
+              price: 343.4,
+              price_as_of: "2026-12-30",
+              oe_yield_cons: 0.021,
+              oe_yield_basis: "latest",
+              payback_cons: 47.6,
+              payback_basis: "latest",
+            }),
+            peerRow({
+              ticker: "P1",
+              price: 120.0,
+              price_as_of: "2026-12-30",
+              oe_yield_cons: 0.05,
+              payback_cons: 20.0,
+            }),
+          ],
+        },
+      }),
+    );
+
+    const currentRow = report.peers.rows[0];
+    assert.equal(currentRow.ticker, "AAPL");
+    assert.equal(currentRow.current, true);
+    assert.equal(currentRow.price, report.price.price);
+    assert.equal(currentRow.price, 339.98);
+    assert.equal(currentRow.oeYieldCons, report.dollar.conservativeYield);
+    assert.equal(currentRow.oeYieldBasis, "5y avg");
+    assert.equal(currentRow.paybackCons, 47.1);
+    assert.equal(currentRow.paybackBasis, "5y avg");
+
+    assert.equal(report.peers.rows[1].price, 120.0);
+    assert.equal(report.peers.rows[1].paybackCons, 20.0);
+    assert.equal(report.peers.peersAsOf, "2026-12-30");
+    assert.equal(
+      peersSnapshotNote(report),
+      "AAPL uses the 2026-12-31 close. Peer rows use the 2026-12-30 snapshot.",
+    );
+  });
+
+  it("handles null live price and non-paying-back live values cleanly", () => {
+    const noLivePrice = buildTickerReport(
+      sp1500Analysis({
+        previous_close: null,
+        previous_close_as_of: null,
+        payback: null,
+        peers: {
+          basis: "gics",
+          group: "Information Technology",
+          sub_industry: "Technology Hardware, Storage & Peripherals",
+          fallback: false,
+          total: 2,
+          peers: [],
+          rows: [
+            peerRow({
+              ticker: "AAPL",
+              name: "Apple Inc.",
+              current: true,
+              price: 343.4,
+              price_as_of: "2026-12-30",
+              oe_yield_cons: 0.021,
+              oe_yield_basis: "5y avg",
+              payback_cons: 47.6,
+              payback_basis: "5y avg",
+            }),
+          ],
+        },
+      }),
+    );
+
+    assert.equal(noLivePrice.price.price, null);
+    assert.equal(noLivePrice.peers.rows[0].price, 343.4);
+    assert.equal(noLivePrice.peers.rows[0].oeYieldCons, 0.021);
+    assert.equal(noLivePrice.peers.rows[0].paybackCons, 47.6);
+    assert.equal(noLivePrice.peers.peersAsOf, "2026-12-30");
+    assert.equal(
+      peersSnapshotNote(noLivePrice),
+      "Snapshot values as of 2026-12-30.",
+    );
+
+    const negativeLiveOe = buildTickerReport(
+      sp1500Analysis({
+        previous_close: 200,
+        previous_close_as_of: "2026-12-31",
+        payback: {
+          price: 200,
+          oe_per_share_latest: -2.0,
+          oe_per_share_5y_avg: null,
+          oe_avg_years: null,
+          years_at_latest: null,
+          years_at_5y_avg: null,
+          years_conservative: null,
+          conservative_basis: null,
+          treasury_years: 22.22,
+          pays_back: false,
+        },
+        peers: {
+          basis: "gics",
+          group: "Information Technology",
+          sub_industry: "Technology Hardware, Storage & Peripherals",
+          fallback: false,
+          total: 2,
+          peers: [],
+          rows: [
+            peerRow({
+              ticker: "AAPL",
+              current: true,
+              price: 205,
+              price_as_of: "2026-12-30",
+              oe_yield_cons: 0.03,
+              oe_yield_basis: "latest",
+              payback_cons: 33.3,
+              payback_basis: "latest",
+            }),
+          ],
+        },
+      }),
+    );
+
+    assert.equal(negativeLiveOe.peers.rows[0].price, 200);
+    assert.equal(
+      negativeLiveOe.peers.rows[0].oeYieldCons,
+      negativeLiveOe.dollar.conservativeYield,
+    );
+    assert.equal(negativeLiveOe.peers.rows[0].oeYieldBasis, "latest");
+    assert.equal(negativeLiveOe.peers.rows[0].paybackCons, null);
+    assert.equal(negativeLiveOe.peers.rows[0].paybackBasis, null);
+
+    const livePriceNoPayback = buildTickerReport(
+      sp1500Analysis({
+        previous_close: 200,
+        previous_close_as_of: "2026-12-31",
+        payback: null,
+        peers: {
+          basis: "gics",
+          group: "Information Technology",
+          sub_industry: "Technology Hardware, Storage & Peripherals",
+          fallback: false,
+          total: 2,
+          peers: [],
+          rows: [
+            peerRow({
+              ticker: "AAPL",
+              current: true,
+              price: 205,
+              price_as_of: "2026-12-30",
+              oe_yield_cons: 0.03,
+              oe_yield_basis: "latest",
+              payback_cons: 33.3,
+              payback_basis: "latest",
+            }),
+          ],
+        },
+      }),
+    );
+
+    assert.equal(livePriceNoPayback.peers.rows[0].price, 200);
+    assert.equal(livePriceNoPayback.peers.rows[0].oeYieldCons, null);
+    assert.equal(livePriceNoPayback.peers.rows[0].oeYieldBasis, null);
+    assert.equal(livePriceNoPayback.peers.rows[0].paybackCons, null);
+    assert.equal(livePriceNoPayback.peers.rows[0].paybackBasis, null);
+  });
+
+  it("omits peersSnapshotNote when dates match or peer rows have no snapshot date", () => {
+    const sameDate = buildTickerReport(
+      sp1500Analysis({
+        previous_close: 200,
+        previous_close_as_of: "2026-12-30",
+        peers: {
+          basis: "gics",
+          group: "Information Technology",
+          sub_industry: "Technology Hardware, Storage & Peripherals",
+          fallback: false,
+          total: 2,
+          peers: [],
+          rows: [
+            peerRow({ ticker: "AAPL", current: true, price_as_of: "2026-12-30" }),
+            peerRow({ ticker: "P1", price_as_of: "2026-12-30" }),
+          ],
+        },
+      }),
+    );
+    assert.equal(peersSnapshotNote(sameDate), null);
+
+    const noDate = buildTickerReport(sp1500Analysis());
+    assert.equal(noDate.peers.peersAsOf, null);
+    assert.equal(peersSnapshotNote(noDate), null);
   });
 });
