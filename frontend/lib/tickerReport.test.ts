@@ -315,4 +315,34 @@ describe("buildTickerReport", () => {
     });
     assert.equal(empty?.fiscal_year_end_prices, null);
   });
+
+  it("computes pctDiff sign and value from (price - implied) / implied", () => {
+    const report = buildTickerReport(
+      sp1500Analysis({
+        years: ["2025", "2024", "2023"],
+        rows: [
+          {
+            metric: "Owner Earnings / 30 Year Treasury per Share",
+            values: { "2025": "$100.00", "2024": "$200.00", "2023": "$0.00" },
+            raw: { "2025": 100, "2024": 200, "2023": 0 },
+          },
+        ],
+      }),
+      {
+        fiscalYearEndPrices: { "2025": 125, "2024": 150, "2023": 50 },
+      },
+    );
+    const byYear = new Map(report.history.rows.map((r) => [r.year, r]));
+    assert.equal(byYear.get("2025")?.pctDiff, 0.25);
+    assert.equal(byYear.get("2024")?.pctDiff, -0.25);
+    assert.equal(byYear.get("2023")?.pctDiff, null);
+
+    const allNull = buildTickerReport(sp1500Analysis(), {
+      fiscalYearEndPrices: { "2025": null, "2024": null, "2023": null },
+    });
+    assert.equal(
+      allNull.history.rows.some((r) => r.fiscalYearEndPrice !== null),
+      false,
+    );
+  });
 });
