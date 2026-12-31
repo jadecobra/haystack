@@ -6,21 +6,87 @@
   --lm-canvas: #09090b;
   --lm-surface: #18181b;
   --lm-surface-muted: rgb(24 24 27 / 0.6); /* alpha: quieter than solid surface */
+  --lm-surface-hover: #27272a;
+  --lm-surface-active: #3f3f46;
+  --lm-surface-stripe: rgb(161 161 170 / 0.04);
   --lm-foreground: #fafafa;
+  --lm-text-strong: #fafafa;
+  --lm-text-body: #d4d4d8;
   --lm-muted: #a1a1aa;
   --lm-muted-2: #8b8b94;
+  --lm-text-subtle: #8b8b94;
   --lm-formula: #e4e4e7;
   --lm-edge: #27272a;
   --lm-edge-strong: #3f3f46;
+  --lm-edge-control: #71717a;
   --lm-edge-focus: #fafafa;
+  --lm-table-border: #27272a;
+  --lm-table-border-subtle: rgb(39 39 42 / 0.4);
+  --lm-table-border-group: #52525b;
   --lm-accent: #fafafa;
+  --lm-accent-hover: #e4e4e7;
   --lm-accent-fg: #09090b;
   --lm-danger: #f87171;
 
+  --lm-space-1: 0.25rem;
+  --lm-space-2: 0.5rem;
+  --lm-space-3: 0.75rem;
+  --lm-space-4: 1rem;
+  --lm-space-6: 1.5rem;
+  --lm-space-8: 2rem;
+  --lm-space-12: 3rem;
+  --lm-space-16: 4rem;
+
+  --lm-container-max: 80rem;
+  --lm-container-prose: 48rem;
+  --lm-gutter-sm: 1rem;
+  --lm-gutter-md: 1.5rem;
+
+  --lm-type-display-size: clamp(1.875rem, 1.35rem + 2.2vw, 3rem);
+  --lm-type-display-leading: 1.1;
+  --lm-type-display-weight: 700;
+  --lm-type-display-tracking: -0.03em;
+
+  --lm-type-section-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --lm-type-section-leading: 1.25;
+  --lm-type-section-weight: 600;
+  --lm-type-section-tracking: -0.02em;
+
+  --lm-type-card-size: 1.125rem;
+  --lm-type-card-leading: 1.35;
+  --lm-type-card-weight: 600;
+  --lm-type-card-tracking: -0.01em;
+
+  --lm-type-body-size: 1rem;
+  --lm-type-body-leading: 1.5;
+  --lm-type-body-weight: 400;
+  --lm-type-body-tracking: 0em;
+
+  --lm-type-caption-size: 0.875rem;
+  --lm-type-caption-leading: 1.4;
+  --lm-type-caption-weight: 400;
+  --lm-type-caption-tracking: 0em;
+
+  --lm-type-numeric-size: 0.9375rem;
+  --lm-type-numeric-leading: 1.4;
+  --lm-type-numeric-weight: 500;
+  --lm-type-numeric-tracking: 0em;
+
+  --lm-type-formula-size: 0.875rem;
+  --lm-type-formula-leading: 1.5;
+  --lm-type-formula-weight: 400;
+  --lm-type-formula-tracking: 0em;
+
   --lm-radius-card: 0.5rem;
+  --lm-radius-control-md: 0.5rem;
   --lm-radius-control: 1rem;
   --lm-radius-control-sm: 1.5rem;
+  --lm-radius-pill: 9999px;
   --lm-border-width: 1px;
+  --lm-focus-ring-width: 2px;
+  --lm-focus-ring-offset: 2px;
+  --lm-target-primary: 2.75rem;
+  --lm-target-inline: 1.5rem;
 
   --lm-shadow-card: none;
 
@@ -32,18 +98,74 @@
   --color-canvas: var(--lm-canvas);
   --color-surface: var(--lm-surface);
   --color-surface-muted: var(--lm-surface-muted);
+  --color-surface-hover: var(--lm-surface-hover);
+  --color-surface-active: var(--lm-surface-active);
+  --color-surface-stripe: var(--lm-surface-stripe);
   --color-foreground: var(--lm-foreground);
+  --color-strong: var(--lm-text-strong);
+  --color-body: var(--lm-text-body);
   --color-muted: var(--lm-muted);
   --color-muted-2: var(--lm-muted-2);
+  --color-subtle: var(--lm-text-subtle);
   --color-formula: var(--lm-formula);
   --color-edge: var(--lm-edge);
   --color-edge-strong: var(--lm-edge-strong);
+  --color-edge-control: var(--lm-edge-control);
   --color-edge-focus: var(--lm-edge-focus);
+  --color-table-border: var(--lm-table-border);
+  --color-table-border-subtle: var(--lm-table-border-subtle);
+  --color-table-border-group: var(--lm-table-border-group);
   --color-accent: var(--lm-accent);
+  --color-accent-hover: var(--lm-accent-hover);
   --color-accent-fg: var(--lm-accent-fg);
   --color-danger: var(--lm-danger);
   --color-background: var(--lm-canvas);
+
+  --container-page: var(--lm-container-max);
+  --container-reading: var(--lm-container-prose);
+  --spacing-gutter-sm: var(--lm-gutter-sm);
+  --spacing-gutter-md: var(--lm-gutter-md);
+
+  --text-role-display: var(--lm-type-display-size);
+  --text-role-display--line-height: var(--lm-type-display-leading);
+  --text-role-display--letter-spacing: var(--lm-type-display-tracking);
+  --text-role-display--font-weight: var(--lm-type-display-weight);
+
+  --text-role-section: var(--lm-type-section-size);
+  --text-role-section--line-height: var(--lm-type-section-leading);
+  --text-role-section--letter-spacing: var(--lm-type-section-tracking);
+  --text-role-section--font-weight: var(--lm-type-section-weight);
+
+  --text-role-card: var(--lm-type-card-size);
+  --text-role-card--line-height: var(--lm-type-card-leading);
+  --text-role-card--letter-spacing: var(--lm-type-card-tracking);
+  --text-role-card--font-weight: var(--lm-type-card-weight);
+
+  --text-role-body: var(--lm-type-body-size);
+  --text-role-body--line-height: var(--lm-type-body-leading);
+  --text-role-body--letter-spacing: var(--lm-type-body-tracking);
+  --text-role-body--font-weight: var(--lm-type-body-weight);
+
+  --text-role-caption: var(--lm-type-caption-size);
+  --text-role-caption--line-height: var(--lm-type-caption-leading);
+  --text-role-caption--letter-spacing: var(--lm-type-caption-tracking);
+  --text-role-caption--font-weight: var(--lm-type-caption-weight);
+
+  --text-role-numeric: var(--lm-type-numeric-size);
+  --text-role-numeric--line-height: var(--lm-type-numeric-leading);
+  --text-role-numeric--letter-spacing: var(--lm-type-numeric-tracking);
+  --text-role-numeric--font-weight: var(--lm-type-numeric-weight);
+
+  --text-role-formula: var(--lm-type-formula-size);
+  --text-role-formula--line-height: var(--lm-type-formula-leading);
+  --text-role-formula--letter-spacing: var(--lm-type-formula-tracking);
+  --text-role-formula--font-weight: var(--lm-type-formula-weight);
+
   --radius-card: var(--lm-radius-card);
+  --radius-control-md: var(--lm-radius-control-md);
+  --radius-control: var(--lm-radius-control);
+  --radius-control-sm: var(--lm-radius-control-sm);
+  --radius-pill: var(--lm-radius-pill);
   --default-border-width: var(--lm-border-width);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -58,6 +180,11 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   overflow-x: hidden;
+}
+
+.lm-focus-ring:focus-visible {
+  outline: var(--lm-focus-ring-width) solid var(--lm-edge-focus);
+  outline-offset: var(--lm-focus-ring-offset);
 }
 
 @keyframes lm-spinner-spin {
