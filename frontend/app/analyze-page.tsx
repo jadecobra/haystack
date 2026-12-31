@@ -362,7 +362,11 @@ export function AnalyzePage({
             </p>
           )}
           {view.kind === 'ready' && ready ? (
-            <TickerReport report={buildTickerReport(ready)} />
+            <TickerReport
+              report={buildTickerReport(ready, {
+                fiscalYearEndPrices: ready.fiscal_year_end_prices ?? undefined,
+              })}
+            />
           ) : null}
           <div className="mb-2 flex justify-end gap-4 text-sm">
             <button

@@ -229,6 +229,7 @@ class AnalysisResponse(pydantic.BaseModel):
     treasury_dgs30_as_of: str | None = None
     previous_close: float | None = None
     previous_close_as_of: str | None = None
+    fiscal_year_end_prices: dict[str, float] | None = None
     groups: list[MetricGroup]
     schema_version: str | None = None
     labels: list[str] | None = None

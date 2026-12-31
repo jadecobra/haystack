@@ -144,6 +144,19 @@ def _fetch_quote_close(ticker: str) -> tuple[float | None, str | None, float]:
     return None, None, _ms(t_quote)
 
 
+def _fetch_fiscal_year_end_prices(
+    ticker: str,
+    years: list[int],
+) -> dict[str, float] | None:
+    from app.quote import fiscal_year_end_prices as fetch_fy_end_prices
+
+    try:
+        prices = fetch_fy_end_prices(ticker, years)
+    except Exception:  # noqa: BLE001 - fail-soft: historical prices are optional
+        return None
+    return prices or None
+
+
 def analyze(
     ticker: str,
     *,
@@ -279,6 +292,7 @@ def analyze(
         "treasury_dgs30_as_of": dgs30_as_of,
         "previous_close": prev_close,
         "previous_close_as_of": prev_close_as_of,
+        "fiscal_year_end_prices": _fetch_fiscal_year_end_prices(ticker, years),
         "groups": groups_payload(),
         "schema_version": SCHEMA_VERSION,
         "labels": list(LOCKED_LABELS),
