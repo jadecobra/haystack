@@ -24,6 +24,7 @@ import {
   PRICE_CELL_INDEX,
   SECTOR_TABLE_HEADERS,
   debtCell,
+  debtCellClassName,
   priceCell,
   sectorCells,
   sectorTableData,
@@ -531,11 +532,7 @@ export function AnalyzePage({
                                       <span
                                         data-testid="peer-de"
                                         title={title ?? undefined}
-                                        className={
-                                          title
-                                            ? 'cursor-help underline decoration-dotted underline-offset-4'
-                                            : undefined
-                                        }
+                                        className={debtCellClassName(title, text)}
                                       >
                                         {text}
                                       </span>

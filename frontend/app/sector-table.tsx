@@ -10,6 +10,7 @@ import {
   PRICE_CELL_INDEX,
   SECTOR_TABLE_HEADERS,
   debtCell,
+  debtCellClassName,
   indexLabel,
   oeYieldCell,
   priceCell,
@@ -192,7 +193,7 @@ export function SectorTable({
             key="de"
             data-testid="sector-de"
             title={title ?? undefined}
-            className={title ? "cursor-help underline decoration-dotted underline-offset-4" : undefined}
+            className={debtCellClassName(title, text)}
           >
             {text}
           </span>

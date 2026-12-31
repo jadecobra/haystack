@@ -5,7 +5,7 @@ import {
   byOeYield, GICS_SECTORS, groupForTicker, groupHeading, groupRows, indexLabel, oeYieldCell, parseScreenIndex,
   parseSectorRow, parseSectorScope, parseSectorSnapshot, resolveSlug, sectorCells,
   sectorOwnMissingNote, sectorSlug, groupCountNote, sectorTableHeading, sectorTableNote,
-  sliceSnapshotByIndex, tickerIndex, topByGicsSector, debtCell, priceCell, SECTOR_TABLE_HEADERS,
+  sliceSnapshotByIndex, tickerIndex, topByGicsSector, debtCell, debtCellClassName, priceCell, SECTOR_TABLE_HEADERS,
   sectorTableData, sectorTopData,
   DEBT_CELL_INDEX, DEBT_TOOLTIP_NA, DEBT_TOOLTIP_UNKNOWN, DEBT_TOOLTIP_NO_EQUITY,
   type SectorRow,
@@ -147,6 +147,15 @@ describe("D/E cell folds no-debt (#51)", () => {
     assert.deepEqual(debtCell({ ...base, debt_state: "n/a", debt_to_equity: 0.18 }), { text: "—", title: DEBT_TOOLTIP_NA });
     assert.deepEqual(debtCell({ ...base, debt_state: "unknown" }), { text: "—", title: DEBT_TOOLTIP_UNKNOWN });
     assert.deepEqual(debtCell({ ...base, debt_state: "positive", debt_to_equity: null }), { text: "—", title: DEBT_TOOLTIP_NO_EQUITY });
+  });
+  it("omits dotted underline on bare-dash debt cells while keeping cursor-help", () => {
+    const base = row("X", 0.02, HW, IT);
+    const ratio = debtCell({ ...base, debt_state: "positive", debt_to_equity: 1.338 });
+    assert.equal(debtCellClassName(ratio.title, ratio.text), undefined);
+    const zero = debtCell({ ...base, debt_state: "zero", debt_to_equity: 0 });
+    assert.equal(debtCellClassName(zero.title, zero.text), "cursor-help underline decoration-dotted underline-offset-4");
+    const dash = debtCell({ ...base, debt_state: "unknown" });
+    assert.equal(debtCellClassName(dash.title, dash.text), "cursor-help");
   });
   it("parses debt_state, falling back to no_debt for older seeds", () => {
     assert.equal(parseSectorRow({ ticker: "JPM", fy: 2025, debt_state: "n/a" })?.debt_state, "n/a");
