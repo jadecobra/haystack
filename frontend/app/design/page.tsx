@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Card, PageShell, TextLink } from "../components";
+import { Button, Card, Input, PageShell, TextLink } from "../components";
+import { PrimitivesWorkbench } from "./primitives-workbench";
 
 export const metadata: Metadata = {
   title: "Design System - LongMuch",
@@ -330,6 +331,7 @@ const BORDERS = [
 ] as const;
 
 const SECTION_LINKS = [
+  { href: "#primitives", label: "Primitives" },
   { href: "#colors", label: "Colors" },
   { href: "#typography", label: "Typography" },
   { href: "#spacing", label: "Spacing" },
@@ -343,9 +345,7 @@ export default function DesignPage() {
       <div className="space-y-12">
         <header className="space-y-4">
           <p className="text-role-caption text-subtle">
-            <TextLink href="/" className="lm-focus-ring rounded-control-md">
-              Back to LongMuch
-            </TextLink>
+            <TextLink href="/">Back to LongMuch</TextLink>
           </p>
           <h1 className="text-role-display text-strong">Design system</h1>
           <p className="max-w-reading text-role-body text-muted">
@@ -367,6 +367,20 @@ export default function DesignPage() {
             </ul>
           </nav>
         </header>
+
+        <section id="primitives" className="space-y-6 scroll-mt-8">
+          <div className="space-y-2">
+            <h2 className="text-role-section text-strong">Core primitives</h2>
+            <p className="text-role-caption text-muted">
+              Every variant and state of <code className="font-mono text-body">Button</code>,{" "}
+              <code className="font-mono text-body">Input</code>,{" "}
+              <code className="font-mono text-body">Card</code>,{" "}
+              <code className="font-mono text-body">TextLink</code>, and{" "}
+              <code className="font-mono text-body">DisclosureButton</code>.
+            </p>
+          </div>
+          <PrimitivesWorkbench />
+        </section>
 
         <section id="colors" className="space-y-6 scroll-mt-8">
           <div className="space-y-2">
@@ -614,38 +628,28 @@ export default function DesignPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Card variant="raised" className="bg-surface p-4 sm:p-6 space-y-4">
+            <Card variant="raised" className="space-y-4">
               <h3 className="text-role-card text-strong">Interactive targets and focus</h3>
               <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control-md bg-accent px-4 py-2 text-role-body font-semibold text-accent-fg hover:bg-accent-hover lm-focus-ring"
-                >
+                <Button variant="primary" size="md">
                   Primary 44px
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control-md border border-edge-control bg-surface px-4 py-2 text-role-body font-medium text-strong hover:bg-surface-hover active:bg-surface-active lm-focus-ring"
-                >
+                </Button>
+                <Button variant="secondary" size="md">
                   Secondary 44px
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-control-md border border-edge-control bg-surface px-2 text-role-caption text-body hover:bg-surface-hover hover:text-strong lm-focus-ring"
-                >
+                </Button>
+                <Button variant="secondary" size="sm">
                   Inline 24px
-                </button>
+                </Button>
               </div>
               <div className="space-y-2">
                 <label htmlFor="design-input-specimen" className="block text-role-caption text-body">
                   Labeled control (<code className="font-mono text-strong">--lm-edge-control</code>{" "}
                   border)
                 </label>
-                <input
+                <Input
                   id="design-input-specimen"
                   type="text"
                   placeholder="enter stock ticker e.g. AAPL"
-                  className="min-h-11 w-full rounded-control-md border border-edge-control bg-canvas px-4 py-2 text-role-body text-strong placeholder:text-subtle lm-focus-ring"
                 />
               </div>
             </Card>

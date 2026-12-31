@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ESLint } from "eslint";
-import { EFFECT_AND_TIMER_ALLOWLIST } from "./eslint.config.mjs";
+import {
+  EFFECT_AND_TIMER_ALLOWLIST,
+  MIGRATED_PRIMITIVE_FILES,
+} from "./eslint.config.mjs";
 
 const FRONTEND_DIR = import.meta.dirname;
 const REPO_ROOT = path.dirname(FRONTEND_DIR);
@@ -117,5 +120,56 @@ describe("frontend eslint boundaries (#168)", () => {
       ),
       `expected haystack/no-unapproved-effects-or-timers, got: ${JSON.stringify(messages)}`,
     );
+  });
+
+  it("forbids raw Tailwind palette classes and hex literals in migrated primitives", async () => {
+    for (const relPath of MIGRATED_PRIMITIVE_FILES) {
+      const paletteHits = await lintSnippet(
+        relPath,
+        'export const cls = "text-zinc-300 hover:bg-red-500 border-emerald-400/50 hover:text-white";\n',
+      );
+      assert.ok(
+        paletteHits.some((m) => m.ruleId === "haystack/no-raw-color-classes"),
+        `${relPath} should reject raw palette classes`,
+      );
+
+      const hexHits = await lintSnippet(
+        relPath,
+        'export const hexCls = "bg-[#fafafa] border-[#27272a]";\n',
+      );
+      assert.ok(
+        hexHits.some((m) => m.ruleId === "haystack/no-raw-color-classes"),
+        `${relPath} should reject raw hex literals`,
+      );
+
+      const semanticHits = await lintSnippet(
+        relPath,
+        'export const okCls = "bg-accent text-accent-fg hover:bg-accent-hover border-edge-control lm-focus-ring";\n',
+      );
+      assert.equal(
+        semanticHits.filter((m) => m.ruleId === "haystack/no-raw-color-classes")
+          .length,
+        0,
+        `${relPath} should allow semantic tokens`,
+      );
+    }
+  });
+
+  it("does not enforce raw color rule on unmigrated pages or ticker-report", async () => {
+    for (const relPath of [
+      "app/analyze-page.tsx",
+      "app/components/ticker-report.tsx",
+    ]) {
+      const messages = await lintSnippet(
+        relPath,
+        'export const legacy = "text-zinc-300 bg-[#09090b]";\n',
+      );
+      assert.equal(
+        messages.filter((m) => m.ruleId === "haystack/no-raw-color-classes")
+          .length,
+        0,
+        `${relPath} should remain out of scope for now`,
+      );
+    }
   });
 });

@@ -426,6 +426,40 @@ function classifyEffectOrTimerCall(node) {
   return null;
 }
 
+export const MIGRATED_PRIMITIVE_FILES = [
+  "app/components/button.tsx",
+  "app/components/input.tsx",
+  "app/components/card.tsx",
+  "app/components/text-link.tsx",
+  "app/components/disclosure-button.tsx",
+];
+
+const RAW_TAILWIND_PALETTE_RE =
+  /^(?:[a-z]+-)+(?:zinc|gray|neutral|slate|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}$/;
+const RAW_BW_UTILITY_RE =
+  /^(?:bg|text|border|ring|outline|divide|decoration|accent|caret|fill|stroke|from|via|to|shadow)-(?:white|black)$/;
+const RAW_HEX_COLOR_RE =
+  /(?:^|[^0-9a-zA-Z_-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F])/;
+
+function findRawColorViolation(text) {
+  const hexMatch = RAW_HEX_COLOR_RE.exec(text);
+  if (hexMatch) {
+    const token = hexMatch[0].replace(/^[^#]*/, "");
+    return `Raw hex literal "${token}" is forbidden in migrated primitives; use semantic tokens from globals.css.`;
+  }
+  for (const rawToken of text.split(/\s+/)) {
+    if (!rawToken) continue;
+    const utility = rawToken.split(":").pop().split("/")[0];
+    if (
+      RAW_TAILWIND_PALETTE_RE.test(utility) ||
+      RAW_BW_UTILITY_RE.test(utility)
+    ) {
+      return `Raw Tailwind palette class "${rawToken}" is forbidden in migrated primitives; use semantic tokens from globals.css.`;
+    }
+  }
+  return null;
+}
+
 const haystackPlugin = {
   rules: {
     "no-unapproved-effects-or-timers": {
@@ -464,6 +498,35 @@ const haystackPlugin = {
         };
       },
     },
+    "no-raw-color-classes": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow raw Tailwind palette color classes and raw hex literals in migrated primitives.",
+        },
+        schema: [],
+      },
+      create(context) {
+        function checkText(node, text) {
+          const message = findRawColorViolation(text);
+          if (message) {
+            context.report({ node, message });
+          }
+        }
+
+        return {
+          Literal(node) {
+            if (typeof node.value === "string") {
+              checkText(node, node.value);
+            }
+          },
+          TemplateElement(node) {
+            checkText(node, node.value.raw);
+          },
+        };
+      },
+    },
   },
 };
 
@@ -479,6 +542,12 @@ const eslintConfig = defineConfig([
     rules: {
       "no-comments/no-bad-comments": "error",
       "haystack/no-unapproved-effects-or-timers": "error",
+    },
+  },
+  {
+    files: MIGRATED_PRIMITIVE_FILES,
+    rules: {
+      "haystack/no-raw-color-classes": "error",
     },
   },
   {
