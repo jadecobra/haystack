@@ -21,7 +21,8 @@ import {
 export const RESEND_BROADCASTS_URL = "https://api.resend.com/broadcasts";
 export const WEEKLY_EMAIL_FROM = WELCOME_EMAIL_FROM;
 export const WEEKLY_EMAIL_HEADING = "This week on LongMuch";
-export const WEEKLY_EMAIL_SUBJECT = "This week on LongMuch: top no-debt OE yield";
+export const WEEKLY_EMAIL_SUBJECT =
+  "This week on LongMuch: top debt-free Owner Earnings yield";
 export const RESEND_UNSUBSCRIBE_URL = "{{{RESEND_UNSUBSCRIBE_URL}}}";
 export const WEEKLY_TIMEOUT_MS = 10_000;
 
@@ -442,7 +443,7 @@ function renderReportEmailHtml(report: TickerReport): string {
     ),
     sectionHeadingHtml(`How much is a dollar of ${ticker} worth?`),
     paragraphHtml(
-      `I compare ${safeCompany}'s owner earnings yield to the 30-year U.S. Treasury bond (<code>DGS30</code>) as of ${safeTreasuryAsOf}.`,
+      `I compare ${safeCompany}'s Owner Earnings yield to the 30-year U.S. Treasury yield as of ${safeTreasuryAsOf}.`,
     ),
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #e4e4e7;margin:10px 0 12px 0;">',
     "<tr>",
@@ -452,7 +453,7 @@ function renderReportEmailHtml(report: TickerReport): string {
     tableHeaderHtml("Basis", "left"),
     "</tr>",
     "<tr>",
-    tableCellHtml("30-year Treasury (DGS30)"),
+    tableCellHtml("30-year Treasury yield"),
     tableCellHtml(escapeHtml(treasuryPct), { align: "right" }),
     tableCellHtml(escapeHtml(treasuryYears), { align: "right" }),
     tableCellHtml(`As of ${safeTreasuryAsOf}`),
@@ -492,24 +493,26 @@ function renderReportEmailHtml(report: TickerReport): string {
     tableHeaderHtml("Ticker", "left"),
     tableHeaderHtml("Company", "left"),
     tableHeaderHtml("Price", "right"),
-    tableHeaderHtml("OE yield", "right"),
+    tableHeaderHtml("Owner Earnings yield", "right"),
     tableHeaderHtml("Basis", "left"),
     tableHeaderHtml("Payback", "right"),
-    tableHeaderHtml("D/E", "right"),
+    tableHeaderHtml("Debt/Equity", "right"),
     "</tr>",
     peerRowsHtml,
     "</table>",
-    sectionHeadingHtml("Year-end market price vs. OE/share valuation"),
+    sectionHeadingHtml(
+      "Year-end market price vs. Owner Earnings per share valuation",
+    ),
     paragraphHtml(
       `Here is ${safeCompany}'s snapshot Treasury-implied value (<code>Owner Earnings / 30 Year Treasury per Share</code>) compared to fiscal year-end price. Open the full multi-year table on <a href="${safeTickerUrl}" style="color:#09090b;text-decoration:underline;">longmuch.com/${safeTicker}</a>.`,
     ),
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #e4e4e7;margin:10px 0 12px 0;">',
     "<tr>",
     tableHeaderHtml("FY", "left"),
-    tableHeaderHtml("OE / share", "right"),
-    tableHeaderHtml("DGS30", "right"),
+    tableHeaderHtml("Owner Earnings / share", "right"),
+    tableHeaderHtml("30-year Treasury yield", "right"),
     tableHeaderHtml("Implied value", "right"),
-    tableHeaderHtml("FY-end price", "right"),
+    tableHeaderHtml("Year-end price", "right"),
     tableHeaderHtml("Diff", "right"),
     "</tr>",
     historyRowsHtml,
@@ -564,14 +567,14 @@ function renderReportEmailText(report: TickerReport): string {
 
   const peerLines = report.peers.rows.map(
     (peer) =>
-      `- ${peer.ticker} (${peer.name ?? "—"}): ${formatMoney(peer.price)} | OE yield ${formatYieldPct(peer.oeYieldCons)} (${peer.oeYieldBasis ?? "—"}) | Payback ${formatYears(peer.paybackCons)} yrs | D/E ${formatDebtCell(peer)}`,
+      `- ${peer.ticker} (${peer.name ?? "—"}): ${formatMoney(peer.price)} | Owner Earnings yield ${formatYieldPct(peer.oeYieldCons)} (${peer.oeYieldBasis ?? "—"}) | Payback ${formatYears(peer.paybackCons)} years | Debt/Equity ${formatDebtCell(peer)}`,
   );
 
   const historyLines =
     report.history.rows.length > 0
       ? report.history.rows.map(
           (item) =>
-            `- FY${item.year}: OE/sh ${item.oePerShareDisplay ?? formatMoney(item.oePerShare)} | DGS30 ${item.treasuryDisplay ?? formatRatePct(item.treasuryPct)} | Implied ${item.impliedValueDisplay ?? formatMoney(item.impliedValuePerShare)}`,
+            `- ${item.year}: Owner Earnings / share ${item.oePerShareDisplay ?? formatMoney(item.oePerShare)} | 30-year Treasury yield ${item.treasuryDisplay ?? formatRatePct(item.treasuryPct)} | Implied value ${item.impliedValueDisplay ?? formatMoney(item.impliedValuePerShare)}`,
         )
       : [`- Multi-year 10-K history is available at ${tickerUrl}.`];
 
@@ -588,7 +591,7 @@ function renderReportEmailText(report: TickerReport): string {
     `Industry: ${sector}, ${subIndustry} (${schemeLabel})`,
     "",
     `How much is a dollar of ${ticker} worth?`,
-    `30-year Treasury (DGS30) as of ${treasuryAsOf}: ${treasuryPct} (${treasuryYears} yrs payback, ${treasuryCents} cents per $1)`,
+    `30-year Treasury yield as of ${treasuryAsOf}: ${treasuryPct} (${treasuryYears} years payback, ${treasuryCents} cents per $1)`,
     `${ticker} owner earnings (latest, ${latestFyLabel}): ${latestYield} (${latestPayback} yrs payback)`,
     `${ticker} owner earnings (conservative, ${consBasis}): ${consYield} (${consPayback} yrs payback, ${consCents} cents per $1, ${consOePerShare}/sh)`,
     `${ticker} owner earnings (avg): ${avgYield} (${avgPayback} yrs payback)`,
@@ -598,7 +601,7 @@ function renderReportEmailText(report: TickerReport): string {
       : `How does ${ticker} stack up?`,
     ...peerLines,
     "",
-    "Year-end market price vs. OE/share valuation",
+    "Year-end market price vs. Owner Earnings per share valuation",
     ...historyLines,
     "",
     "Value is what I get",

@@ -184,7 +184,7 @@ export function TickerReport({ report }: TickerReportProps) {
             <tbody>
               <tr>
                 <td className="py-2 pr-3 border-b border-edge/50">
-                  30-year Treasury (DGS30)
+                  30-year Treasury yield
                 </td>
                 <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
                   {formatTreasuryPct(dollar.treasuryPct)}
@@ -300,7 +300,7 @@ export function TickerReport({ report }: TickerReportProps) {
                     Price
                   </th>
                   <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
-                    OE yield
+                    Owner Earnings yield
                   </th>
                   <th className="py-2 px-3 text-left font-semibold border-b border-edge whitespace-nowrap">
                     Basis
@@ -309,7 +309,7 @@ export function TickerReport({ report }: TickerReportProps) {
                     Payback (years)
                   </th>
                   <th className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
-                    D/E
+                    Debt/Equity
                   </th>
                 </tr>
               </thead>
@@ -362,7 +362,7 @@ export function TickerReport({ report }: TickerReportProps) {
         data-testid="report-section-history"
       >
         <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          Year-end market price vs. OE/share valuation
+          Year-end market price vs. Owner Earnings per share valuation
         </h3>
         {history.rows.length > 0 ? (
           <>
@@ -385,10 +385,10 @@ export function TickerReport({ report }: TickerReportProps) {
                       Fiscal year
                     </th>
                     <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
-                      OE / share
+                      Owner Earnings / share
                     </th>
                     <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
-                      DGS30
+                      30-year Treasury yield
                     </th>
                     <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                       Implied value
@@ -396,7 +396,7 @@ export function TickerReport({ report }: TickerReportProps) {
                     {showFiscalYearEndPrice ? (
                       <>
                         <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
-                          FY-end price
+                          Year-end price
                         </th>
                         <th className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                           Vs. implied

@@ -228,7 +228,7 @@ describe("GET /api/newsletter/weekly", () => {
       "What am I actually buying?",
       "How much is a dollar of LULU worth?",
       "How does LULU stack up against its top",
-      "Year-end market price vs. OE/share valuation",
+      "Year-end market price vs. Owner Earnings per share valuation",
       "Value is what I get",
     ];
     for (const part of [html, text]) {
@@ -242,7 +242,10 @@ describe("GET /api/newsletter/weekly", () => {
       assert.match(part, /\$10\.66/);
       assert.match(part, /\$96\.18/);
       assert.match(part, /https:\/\/longmuch\.com\/LULU/);
-      assert.match(part, /DGS30.*2027-01-08|2027-01-08.*DGS30/);
+      assert.match(
+        part,
+        /30-year Treasury yield.*2027-01-08|2027-01-08.*30-year Treasury yield/,
+      );
       assert.match(part, /as of 2027-01-08/);
       assert.ok(part.includes(WELCOME_DEBT_NOTE));
       assert.ok(part.includes(RESEND_UNSUBSCRIBE_URL));
@@ -581,7 +584,7 @@ describe("GET /api/newsletter/weekly", () => {
     }
   });
 
-  it("escapes dynamic HTML fields and matches DGS30 date to priceAsOf", () => {
+  it("escapes dynamic HTML fields and matches 30-year Treasury yield date to priceAsOf", () => {
     const email = buildWeeklyEmail(
       {
         ...LULU_ROW,
@@ -614,7 +617,9 @@ describe("GET /api/newsletter/weekly", () => {
     assert.ok(email.html.includes("&lt;img src=x onerror=alert(1)&gt;"));
     assert.ok(email.html.includes("As of 2027-01-08"));
     assert.ok(email.html.includes("4.50%"));
-    assert.ok(email.text.includes("DGS30) as of 2027-01-08: 4.50%"));
+    assert.ok(
+      email.text.includes("30-year Treasury yield as of 2027-01-08: 4.50%"),
+    );
     assert.match(email.html, /href="https:\/\/longmuch\.com\/LULU"/);
     assert.match(
       email.text,
