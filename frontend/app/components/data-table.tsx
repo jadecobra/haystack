@@ -22,6 +22,7 @@ export type DataTableRow = DataTableGroupRow | DataTableDataRow | React.ReactNod
 export interface DataTableProps {
   className?: string;
   framed?: boolean;
+  headerAriaSort?: Array<"ascending" | "descending" | "none" | undefined>;
   headers: React.ReactNode[];
   loading?: boolean;
   rows: DataTableRow[];
@@ -31,6 +32,7 @@ export interface DataTableProps {
 const DataTable = ({
   className,
   framed = false,
+  headerAriaSort,
   headers,
   loading = false,
   rows,
@@ -105,6 +107,8 @@ const DataTable = ({
             {headers.map((header, index) => (
               <th
                 key={index}
+                scope="col"
+                aria-sort={headerAriaSort?.[index]}
                 className={cn(
                   "text-left py-2 sm:py-3 px-2 font-semibold text-zinc-400 whitespace-nowrap sticky top-0 border-b border-edge",
                   headerBg,
