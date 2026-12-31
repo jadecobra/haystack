@@ -182,3 +182,199 @@ class TestFiscalYearEndPrices(unittest.TestCase):
 
     def test_rejects_traversal_ticker(self):
         self.assertEqual(quote.fiscal_year_end_prices("../etc/passwd", [2024]), {})
+
+    def test_partial_disk_cache_fetches_only_missing_years_and_merges(self):
+        first_payload = _yahoo_daily_payload(
+            [("2023-12-29", 192.53), ("2024-12-31", 250.42)]
+        )
+        calls: list[tuple[str, dict]] = []
+
+        class _Resp:
+            def __init__(self, data):
+                self._data = data
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self._data
+
+        class _Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url, params=None, **kwargs):
+                calls.append((url, dict(params or {})))
+                if len(calls) == 1:
+                    return _Resp(first_payload)
+                return _Resp(_yahoo_daily_payload([("2025-12-31", 271.10)]))
+
+        with mock.patch.object(quote.httpx, "Client", _Client):
+            first = quote.fiscal_year_end_prices("AAPL", [2023, 2024])
+            quote.clear_mem_cache()
+            second = quote.fiscal_year_end_prices("AAPL", [2023, 2024, 2025])
+
+        self.assertEqual(first, {"2023": 192.53, "2024": 250.42})
+        self.assertEqual(second, {"2023": 192.53, "2024": 250.42, "2025": 271.10})
+        self.assertEqual(len(calls), 2)
+        second_start = datetime.fromtimestamp(calls[1][1]["period1"], tz=UTC).date()
+        self.assertGreaterEqual(second_start, date(2025, 12, 20))
+
+        quote.clear_mem_cache()
+        with mock.patch.object(quote.httpx, "Client", _Client):
+            third = quote.fiscal_year_end_prices("AAPL", [2023, 2024, 2025])
+        self.assertEqual(third, second)
+        self.assertEqual(len(calls), 2)
+
+    def test_inflight_coalescing_deduplicates_concurrent_fy_requests(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        started = threading.Event()
+        release = threading.Event()
+        calls: list[str] = []
+        payload = _yahoo_daily_payload([("2024-12-31", 250.42)])
+
+        class _Resp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return payload
+
+        class _Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url, *args, **kwargs):
+                calls.append(url)
+                started.set()
+                release.wait(timeout=2.0)
+                return _Resp()
+
+        with (
+            mock.patch.object(quote.httpx, "Client", _Client),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            f1 = pool.submit(quote.fiscal_year_end_prices, "AAPL", [2024])
+            self.assertTrue(started.wait(timeout=2.0))
+            f2 = pool.submit(quote.fiscal_year_end_prices, "AAPL", [2024])
+            time.sleep(0.05)
+            release.set()
+            r1 = f1.result(timeout=2.0)
+            r2 = f2.result(timeout=2.0)
+
+        self.assertEqual(r1, {"2024": 250.42})
+        self.assertEqual(r2, {"2024": 250.42})
+        self.assertEqual(len(calls), 1)
+
+    def test_429_triggers_cooldown_and_skips_query2_and_subsequent_yahoo_calls(self):
+        calls: list[str] = []
+
+        class _Resp429:
+            def __init__(self):
+                self.status_code = 429
+                self.headers = {"Retry-After": "120"}
+
+            def raise_for_status(self):
+                raise httpx.HTTPStatusError(
+                    "429 Too Many Requests",
+                    request=httpx.Request("GET", "https://query1.finance.yahoo.com"),
+                    response=httpx.Response(429, headers=self.headers),
+                )
+
+        class _Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url, *args, **kwargs):
+                calls.append(url)
+                return _Resp429()
+
+        with (
+            mock.patch.object(quote.httpx, "Client", _Client),
+            self.assertLogs("app.quote", level="WARNING") as cm,
+        ):
+            first = quote.fiscal_year_end_prices("AAPL", [2024])
+            second = quote.fiscal_year_end_prices("MSFT", [2024])
+
+        self.assertEqual(first, {})
+        self.assertEqual(second, {})
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(any("429" in msg for msg in cm.output), cm.output)
+
+    def test_fy_chart_populates_previous_close_only_from_previous_close_meta(self):
+        payload = _yahoo_daily_payload([("2024-12-31", 250.42)])
+        payload["chart"]["result"][0]["meta"] = {
+            "symbol": "AAPL",
+            "previousClose": 255.10,
+            "chartPreviousClose": 12.34,
+            "regularMarketTime": _ts("2025-01-02"),
+        }
+        calls: list[str] = []
+        with mock.patch.object(quote.httpx, "Client", _make_client(payload, calls)):
+            fy_prices = quote.fiscal_year_end_prices("AAPL", [2024])
+            prev = quote.previous_close("AAPL")
+
+        self.assertEqual(fy_prices, {"2024": 250.42})
+        self.assertEqual(prev, {"price": 255.10, "as_of": "2025-01-02"})
+        self.assertEqual(len(calls), 1)
+
+        quote.clear_mem_cache()
+        no_prev = _yahoo_daily_payload([("2024-12-31", 250.42)])
+        no_prev["chart"]["result"][0]["meta"] = {
+            "symbol": "MSFT",
+            "chartPreviousClose": 42.00,
+        }
+        calls2: list[str] = []
+        with mock.patch.object(quote.httpx, "Client", _make_client(no_prev, calls2)):
+            quote.fiscal_year_end_prices("MSFT", [2024])
+        self.assertIsNone(quote._read_disk("MSFT", max_age_s=None))
+
+    def test_recent_splits_mem_cache_skips_second_disk_or_network_hit(self):
+        payload = {
+            "chart": {
+                "result": [
+                    {
+                        "meta": {"symbol": "NVDA", "previousClose": 135.0},
+                        "events": {
+                            "splits": {
+                                "1717977600": {
+                                    "date": 1717977600,
+                                    "numerator": 10.0,
+                                    "denominator": 1.0,
+                                }
+                            }
+                        },
+                    }
+                ]
+            }
+        }
+        calls: list[str] = []
+        with mock.patch.object(quote.httpx, "Client", _make_client(payload, calls)):
+            first = quote.recent_splits("NVDA")
+            second = quote.recent_splits("nvda")
+            prev = quote.previous_close("NVDA")
+
+        self.assertEqual(first, [quote.Split(date(2024, 6, 10), 10.0)])
+        self.assertEqual(second, first)
+        self.assertEqual(prev["price"], 135.0)
+        self.assertEqual(len(calls), 1)

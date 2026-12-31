@@ -170,6 +170,8 @@ class TestPostFilingSplits(unittest.TestCase):
         self._cache_patch = mock.patch.object(quote, "_CACHE_DIR", Path(self._tmp.name))
         self._cache_patch.start()
         self.addCleanup(self._cache_patch.stop)
+        quote.clear_mem_cache()
+        self.addCleanup(quote.clear_mem_cache)
 
     def _run_statements(self, companyfacts: dict, splits_payload: dict):
         with (

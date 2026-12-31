@@ -29,19 +29,52 @@ _UA = "LongMuch/1.0 (contact@longmuch.local)"
 _CACHE_DIR = Path(__file__).resolve().parent.parent / ".cache" / "quotes"
 _CACHE_TTL_S = 24 * 3600
 _FY_PRICES_MEM_MAX_ENTRIES = 512
+_SPLITS_MEM_MAX_ENTRIES = 512
+_YAHOO_DEFAULT_COOLDOWN_S = 60.0
+_YAHOO_MAX_COOLDOWN_S = 3600.0
 _SYMBOL_RE = re.compile(r"^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$")
 
 _lock = threading.Lock()
 _mem: dict[str, tuple[float, dict[str, Any]]] = {}
+_splits_mem: OrderedDict[str, tuple[float, list[Split]]] = OrderedDict()
 _fy_prices_mem: OrderedDict[str, tuple[float, dict[str, float]]] = OrderedDict()
 _inflight: dict[str, Future] = {}
+_yahoo_blocked_until: float = 0.0
 
 
 def clear_mem_cache() -> None:
-    """Clear the in-memory quote and fiscal year-end price caches."""
+    """Clear in-memory caches and reset the Yahoo rate-limit cooldown."""
+    global _yahoo_blocked_until
     with _lock:
         _mem.clear()
+        _splits_mem.clear()
         _fy_prices_mem.clear()
+        _yahoo_blocked_until = 0.0
+
+
+def _yahoo_is_blocked() -> bool:
+    with _lock:
+        return time.monotonic() < _yahoo_blocked_until
+
+
+def _note_yahoo_error(exc: Exception) -> bool:
+    """Record a Yahoo HTTP 429 cooldown. Returns True when caller must stop retrying Yahoo."""
+    global _yahoo_blocked_until
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 429:
+        return False
+    cooldown = _YAHOO_DEFAULT_COOLDOWN_S
+    raw_retry = exc.response.headers.get("Retry-After")
+    if raw_retry is not None:
+        try:
+            parsed = float(raw_retry.strip())
+            if math.isfinite(parsed) and parsed > 0:
+                cooldown = min(max(parsed, 1.0), _YAHOO_MAX_COOLDOWN_S)
+        except ValueError:
+            pass
+    with _lock:
+        _yahoo_blocked_until = max(_yahoo_blocked_until, time.monotonic() + cooldown)
+    logger.warning("Yahoo Finance returned HTTP 429; cooling down for %.0fs", cooldown)
+    return True
 
 
 class Split(NamedTuple):
@@ -136,12 +169,20 @@ def _fy_prices_cache_key(symbol: str, targets: dict[str, date]) -> str:
     return f"{symbol}:{joined}"
 
 
+def _put_splits_mem(symbol: str, splits: list[Split], now: float) -> None:
+    with _lock:
+        _splits_mem.pop(symbol, None)
+        _splits_mem[symbol] = (now, list(splits))
+        while len(_splits_mem) > _SPLITS_MEM_MAX_ENTRIES:
+            _splits_mem.popitem(last=False)
+
+
 def _read_fy_prices_disk(
     ticker: str,
     targets: dict[str, date],
     *,
     max_age_s: float | None,
-) -> dict[str, float] | None:
+) -> tuple[dict[str, float], dict[str, date]] | None:
     raw = _read_json(f"{ticker}.fy_prices.json", max_age_s=max_age_s)
     if not isinstance(raw, dict):
         return None
@@ -149,19 +190,23 @@ def _read_fy_prices_disk(
     cached_prices = raw.get("prices")
     if not isinstance(cached_targets, dict) or not isinstance(cached_prices, dict):
         return None
-    expected = {yr: d.isoformat() for yr, d in targets.items()}
-    if cached_targets != expected:
-        return None
+    matched_targets: dict[str, date] = {}
     out: dict[str, float] = {}
-    for yr, val in cached_prices.items():
-        if isinstance(yr, str) and not isinstance(val, bool):
+    for yr, target_date in targets.items():
+        if cached_targets.get(yr) != target_date.isoformat():
+            continue
+        matched_targets[yr] = target_date
+        val = cached_prices.get(yr)
+        if val is not None and not isinstance(val, bool):
             try:
                 price = float(val)
             except (TypeError, ValueError):
                 continue
             if math.isfinite(price) and price > 0:
                 out[yr] = round(price, 2)
-    return out
+    if not matched_targets:
+        return None
+    return out, matched_targets
 
 
 def _write_fy_prices_disk(
@@ -169,9 +214,33 @@ def _write_fy_prices_disk(
     targets: dict[str, date],
     prices: dict[str, float],
 ) -> None:
+    existing = _read_json(f"{ticker}.fy_prices.json", max_age_s=None)
+    merged_targets: dict[str, str] = {}
+    merged_prices: dict[str, float] = {}
+    if isinstance(existing, dict):
+        ex_targets = existing.get("targets")
+        ex_prices = existing.get("prices")
+        if isinstance(ex_targets, dict) and isinstance(ex_prices, dict):
+            for yr, iso in ex_targets.items():
+                if isinstance(yr, str) and isinstance(iso, str):
+                    merged_targets[yr] = iso
+                    val = ex_prices.get(yr)
+                    if val is not None and not isinstance(val, bool):
+                        try:
+                            p = float(val)
+                        except (TypeError, ValueError):
+                            continue
+                        if math.isfinite(p) and p > 0:
+                            merged_prices[yr] = round(p, 2)
+    for yr, d in targets.items():
+        merged_targets[yr] = d.isoformat()
+        if yr in prices:
+            merged_prices[yr] = prices[yr]
+        else:
+            merged_prices.pop(yr, None)
     payload = {
-        "targets": {yr: d.isoformat() for yr, d in sorted(targets.items())},
-        "prices": {yr: prices[yr] for yr in sorted(prices)},
+        "targets": {yr: merged_targets[yr] for yr in sorted(merged_targets)},
+        "prices": {yr: merged_prices[yr] for yr in sorted(merged_prices)},
     }
     _write_json(f"{ticker}.fy_prices.json", payload)
 
@@ -182,6 +251,38 @@ def _put_fy_prices_mem(key: str, prices: dict[str, float], now: float) -> None:
         _fy_prices_mem[key] = (now, dict(prices))
         while len(_fy_prices_mem) > _FY_PRICES_MEM_MAX_ENTRIES:
             _fy_prices_mem.popitem(last=False)
+
+
+def _populate_caches_from_chart(
+    symbol: str,
+    payload: dict[str, Any],
+    *,
+    covers_recent_splits: bool = False,
+) -> None:
+    now = time.time()
+    quote = _parse_yahoo(payload, allow_chart_previous_close=False)
+    if quote is not None:
+        with _lock:
+            existing_mem = _mem.get(symbol)
+            quote_is_fresh = existing_mem is not None and now - existing_mem[0] < _CACHE_TTL_S
+        if not quote_is_fresh:
+            try:
+                _write_disk(symbol, quote)
+            except OSError:
+                pass
+            with _lock:
+                _mem[symbol] = (now, quote)
+    if covers_recent_splits:
+        with _lock:
+            existing_splits = _splits_mem.get(symbol)
+            splits_is_fresh = existing_splits is not None and now - existing_splits[0] < _CACHE_TTL_S
+        if not splits_is_fresh:
+            splits = _parse_yahoo_splits(payload)
+            try:
+                _write_splits_disk(symbol, splits)
+            except OSError:
+                pass
+            _put_splits_mem(symbol, splits, now)
 
 
 def _parse_yahoo_daily_closes(payload: dict[str, Any]) -> list[tuple[date, float]]:
@@ -250,6 +351,9 @@ def _fetch_yahoo_daily_closes(
     results = chart.get("result")
     if not isinstance(results, list) or not results or not isinstance(results[0], dict):
         return None
+    today = date.today()
+    covers_2y = start <= today - timedelta(days=730) and end >= today - timedelta(days=7)
+    _populate_caches_from_chart(ticker, payload, covers_recent_splits=covers_2y)
     return _parse_yahoo_daily_closes(payload)
 
 
@@ -276,13 +380,15 @@ def _match_fy_end_prices(
     return out
 
 
-def _parse_yahoo(payload: dict[str, Any]) -> dict[str, Any] | None:
+def _parse_yahoo(
+    payload: dict[str, Any], *, allow_chart_previous_close: bool = True
+) -> dict[str, Any] | None:
     results = (payload.get("chart") or {}).get("result") or []
     if not results:
         return None
     meta = results[0].get("meta") or {}
     raw = meta.get("previousClose")
-    if raw is None:
+    if raw is None and allow_chart_previous_close:
         raw = meta.get("chartPreviousClose")
     if raw is None:
         return None
@@ -298,11 +404,17 @@ def _parse_yahoo(payload: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _fetch_yahoo(ticker: str) -> dict[str, Any] | None:
+    if _yahoo_is_blocked():
+        return None
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{_yahoo_symbol(ticker)}"
-    with httpx.Client(timeout=5.0, headers={"User-Agent": _UA}) as client:
-        resp = client.get(url, params={"range": "1d", "interval": "1d"})
-        resp.raise_for_status()
-        return _parse_yahoo(resp.json())
+    try:
+        with httpx.Client(timeout=5.0, headers={"User-Agent": _UA}) as client:
+            resp = client.get(url, params={"range": "1d", "interval": "1d"})
+            resp.raise_for_status()
+            return _parse_yahoo(resp.json())
+    except httpx.HTTPStatusError as exc:
+        _note_yahoo_error(exc)
+        raise
 
 
 def _parse_yahoo_splits(payload: dict[str, Any]) -> list[Split]:
@@ -370,6 +482,7 @@ def _fetch_yahoo_splits(
     results = chart.get("result")
     if not isinstance(results, list) or not results or not isinstance(results[0], dict):
         return None
+    _populate_caches_from_chart(ticker, payload, covers_recent_splits=False)
     return _parse_yahoo_splits(payload)
 
 
@@ -495,25 +608,37 @@ def _fetch_cnbc_splits(ticker: str) -> list[Split] | None:
 
 def _fetch_splits(ticker: str) -> tuple[list[Split] | None, list[str]]:
     errors: list[str] = []
-    for name, fetcher in (
-        (
-            "yahoo_query1",
-            lambda s: _fetch_yahoo_splits(s, host="query1.finance.yahoo.com"),
-        ),
-        (
-            "yahoo_query2",
-            lambda s: _fetch_yahoo_splits(s, host="query2.finance.yahoo.com"),
-        ),
-        ("cnbc", _fetch_cnbc_splits),
-    ):
-        try:
-            result = fetcher(ticker)
-        except (httpx.HTTPError, ValueError) as exc:
-            errors.append(f"{name}: {type(exc).__name__}")
-            continue
-        if result is not None:
-            return result, errors
-        errors.append(f"{name}: empty")
+    if _yahoo_is_blocked():
+        errors.append("yahoo: cooldown")
+    else:
+        for name, fetcher in (
+            (
+                "yahoo_query1",
+                lambda s: _fetch_yahoo_splits(s, host="query1.finance.yahoo.com"),
+            ),
+            (
+                "yahoo_query2",
+                lambda s: _fetch_yahoo_splits(s, host="query2.finance.yahoo.com"),
+            ),
+        ):
+            try:
+                result = fetcher(ticker)
+            except (httpx.HTTPError, ValueError) as exc:
+                errors.append(f"{name}: {type(exc).__name__}")
+                if _note_yahoo_error(exc):
+                    break
+                continue
+            if result is not None:
+                return result, errors
+            errors.append(f"{name}: empty")
+    try:
+        result = _fetch_cnbc_splits(ticker)
+    except (httpx.HTTPError, ValueError) as exc:
+        errors.append(f"cnbc: {type(exc).__name__}")
+        return None, errors
+    if result is not None:
+        return result, errors
+    errors.append("cnbc: empty")
     return None, errors
 
 
@@ -535,17 +660,18 @@ def previous_close(ticker: str) -> dict[str, Any] | None:
         return None
 
     now = time.time()
+    inflight_key = f"quote:{symbol}"
     with _lock:
         hit = _mem.get(symbol)
         if hit and now - hit[0] < _CACHE_TTL_S:
             return dict(hit[1])
-        fut = _inflight.get(symbol)
+        fut = _inflight.get(inflight_key)
         if fut is not None:
             waiter = fut
         else:
             waiter = None
             future: Future = Future()
-            _inflight[symbol] = future
+            _inflight[inflight_key] = future
 
     if waiter is not None:
         try:
@@ -590,33 +716,75 @@ def previous_close(ticker: str) -> dict[str, Any] | None:
         return None
     finally:
         with _lock:
-            _inflight.pop(symbol, None)
+            _inflight.pop(inflight_key, None)
 
 
 def recent_splits(ticker: str) -> list[Split]:
-    """Return recent stock splits for ticker; cached 24h on disk, fail-soft to []."""
+    """Return recent stock splits for ticker; cached 24h in memory + disk, fail-soft to []."""
     symbol = _normalize_symbol(ticker)
     if not symbol:
         return []
-    fresh = _read_splits_disk(symbol, max_age_s=_CACHE_TTL_S)
-    if fresh is not None:
-        return fresh
-    splits, errors = _fetch_splits(symbol)
-    if splits is None:
-        stale = _read_splits_disk(symbol, max_age_s=None)
-        safe_symbol = symbol.replace("\r", "").replace("\n", "")
-        logger.warning(
-            "all split sources failed for %s (%s); %s",
-            safe_symbol,
-            ", ".join(errors),
-            "using stale cache" if stale is not None else "no cache available",
-        )
-        return stale if stale is not None else []
+
+    now = time.time()
+    inflight_key = f"splits:{symbol}"
+    with _lock:
+        hit = _splits_mem.get(symbol)
+        if hit and now - hit[0] < _CACHE_TTL_S:
+            _splits_mem.move_to_end(symbol)
+            return list(hit[1])
+        if hit is not None:
+            _splits_mem.pop(symbol, None)
+        fut = _inflight.get(inflight_key)
+        if fut is not None:
+            waiter = fut
+        else:
+            waiter = None
+            future: Future = Future()
+            _inflight[inflight_key] = future
+
+    if waiter is not None:
+        try:
+            result = waiter.result()
+        except Exception:  # noqa: BLE001 - fail-soft: coalesced waiter gets no splits
+            return []
+        return list(result)
+
     try:
-        _write_splits_disk(symbol, splits)
-    except OSError:
-        pass
-    return splits
+        fresh = _read_splits_disk(symbol, max_age_s=_CACHE_TTL_S)
+        if fresh is not None:
+            _put_splits_mem(symbol, fresh, time.time())
+            future.set_result(fresh)
+            return list(fresh)
+
+        splits, errors = _fetch_splits(symbol)
+        if splits is None:
+            stale_disk = _read_splits_disk(symbol, max_age_s=None)
+            safe_symbol = symbol.replace("\r", "").replace("\n", "")
+            logger.warning(
+                "all split sources failed for %s (%s); %s",
+                safe_symbol,
+                ", ".join(errors),
+                "using stale cache" if stale_disk is not None else "no cache available",
+            )
+            fallback = stale_disk if stale_disk is not None else []
+            future.set_result(fallback)
+            return list(fallback)
+
+        try:
+            _write_splits_disk(symbol, splits)
+        except OSError:
+            pass
+        _put_splits_mem(symbol, splits, time.time())
+        future.set_result(splits)
+        return list(splits)
+    except Exception as exc:  # noqa: BLE001 - fail-soft: serve stale splits cache
+        stale_disk = _read_splits_disk(symbol, max_age_s=None)
+        fallback = stale_disk if stale_disk is not None else []
+        future.set_exception(exc)
+        return list(fallback)
+    finally:
+        with _lock:
+            _inflight.pop(inflight_key, None)
 
 
 def fiscal_year_end_prices(
@@ -647,6 +815,7 @@ def fiscal_year_end_prices(
         return {}
 
     key = _fy_prices_cache_key(symbol, targets)
+    inflight_key = f"fy:{key}"
     now = time.time()
     with _lock:
         hit = _fy_prices_mem.get(key)
@@ -655,45 +824,85 @@ def fiscal_year_end_prices(
             return dict(hit[1])
         if hit is not None:
             _fy_prices_mem.pop(key, None)
+        fut = _inflight.get(inflight_key)
+        if fut is not None:
+            waiter = fut
+        else:
+            waiter = None
+            future: Future = Future()
+            _inflight[inflight_key] = future
 
-    fresh = _read_fy_prices_disk(symbol, targets, max_age_s=_CACHE_TTL_S)
-    if fresh is not None:
-        _put_fy_prices_mem(key, fresh, now)
-        return dict(fresh)
-
-    start = min(targets.values()) - timedelta(days=10)
-    end = max(targets.values()) + timedelta(days=2)
-    closes: list[tuple[date, float]] | None = None
-    errors: list[str] = []
-    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+    if waiter is not None:
         try:
-            result = _fetch_yahoo_daily_closes(symbol, start, end, host=host)
-        except (httpx.HTTPError, ValueError) as exc:
-            errors.append(f"{host}: {type(exc).__name__}")
-            continue
-        if result is not None:
-            closes = result
-            break
-        errors.append(f"{host}: empty")
+            result = waiter.result()
+        except Exception:  # noqa: BLE001 - fail-soft: coalesced waiter gets no prices
+            return {}
+        return dict(result)
 
-    if closes is None:
-        stale = _read_fy_prices_disk(symbol, targets, max_age_s=None)
-        safe_symbol = symbol.replace("\r", "").replace("\n", "")
-        logger.warning(
-            "fiscal year-end price fetch failed for %s (%s); %s",
-            safe_symbol,
-            ", ".join(errors),
-            "using stale cache" if stale is not None else "no cache available",
-        )
-        if stale is not None:
-            _put_fy_prices_mem(key, stale, now)
-            return dict(stale)
-        return {}
-
-    prices = _match_fy_end_prices(closes, targets)
     try:
-        _write_fy_prices_disk(symbol, targets, prices)
-    except OSError:
-        pass
-    _put_fy_prices_mem(key, prices, now)
-    return dict(prices)
+        cached_prices: dict[str, float] = {}
+        missing_targets: dict[str, date] = dict(targets)
+        fresh = _read_fy_prices_disk(symbol, targets, max_age_s=_CACHE_TTL_S)
+        if fresh is not None:
+            fresh_prices, matched_targets = fresh
+            cached_prices.update(fresh_prices)
+            for yr in matched_targets:
+                missing_targets.pop(yr, None)
+            if not missing_targets:
+                _put_fy_prices_mem(key, cached_prices, now)
+                future.set_result(cached_prices)
+                return dict(cached_prices)
+
+        start = min(missing_targets.values()) - timedelta(days=10)
+        end = max(missing_targets.values()) + timedelta(days=2)
+        closes: list[tuple[date, float]] | None = None
+        errors: list[str] = []
+        if _yahoo_is_blocked():
+            errors.append("yahoo: cooldown")
+        else:
+            for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+                try:
+                    result = _fetch_yahoo_daily_closes(symbol, start, end, host=host)
+                except (httpx.HTTPError, ValueError) as exc:
+                    errors.append(f"{host}: {type(exc).__name__}")
+                    if _note_yahoo_error(exc):
+                        break
+                    continue
+                if result is not None:
+                    closes = result
+                    break
+                errors.append(f"{host}: empty")
+
+        if closes is None:
+            stale = _read_fy_prices_disk(symbol, targets, max_age_s=None)
+            safe_symbol = symbol.replace("\r", "").replace("\n", "")
+            logger.warning(
+                "fiscal year-end price fetch failed for %s (%s); %s",
+                safe_symbol,
+                ", ".join(errors),
+                "using stale cache" if stale is not None else "no cache available",
+            )
+            if stale is not None:
+                stale_prices, _ = stale
+                merged = {**stale_prices, **cached_prices}
+                _put_fy_prices_mem(key, merged, now)
+                future.set_result(merged)
+                return dict(merged)
+            future.set_result(cached_prices)
+            return dict(cached_prices)
+
+        fetched_prices = _match_fy_end_prices(closes, missing_targets)
+        merged_prices = {**cached_prices, **fetched_prices}
+        try:
+            _write_fy_prices_disk(symbol, missing_targets, fetched_prices)
+        except OSError:
+            pass
+        _put_fy_prices_mem(key, merged_prices, now)
+        future.set_result(merged_prices)
+        return dict(merged_prices)
+    except Exception as exc:  # noqa: BLE001 - fail-soft: serve stale FY prices
+        future.set_exception(exc)
+        return {}
+    finally:
+        with _lock:
+            _inflight.pop(inflight_key, None)
