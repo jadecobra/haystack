@@ -449,7 +449,7 @@ function findRawColorViolation(text) {
   }
   for (const rawToken of text.split(/\s+/)) {
     if (!rawToken) continue;
-    const utility = rawToken.split(":").pop().split("/")[0];
+    const utility = rawToken.split(":").pop().split("/")[0].replace(/^!+|!+$/g, "");
     if (
       RAW_TAILWIND_PALETTE_RE.test(utility) ||
       RAW_BW_UTILITY_RE.test(utility)

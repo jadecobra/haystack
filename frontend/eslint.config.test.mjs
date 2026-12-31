@@ -133,6 +133,15 @@ describe("frontend eslint boundaries (#168)", () => {
         `${relPath} should reject raw palette classes`,
       );
 
+      const importantHits = await lintSnippet(
+        relPath,
+        'export const impCls = "!text-zinc-300 hover:bg-red-500!";\n',
+      );
+      assert.ok(
+        importantHits.some((m) => m.ruleId === "haystack/no-raw-color-classes"),
+        `${relPath} should reject raw palette classes with important modifiers`,
+      );
+
       const hexHits = await lintSnippet(
         relPath,
         'export const hexCls = "bg-[#fafafa] border-[#27272a]";\n',

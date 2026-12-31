@@ -20,4 +20,11 @@ describe("cn custom tailwind-merge groups", () => {
       "text-role-body text-strong",
     );
   });
+
+  it("overrides conflicting text-role-* font-size tokens", () => {
+    assert.equal(
+      cn("text-role-body", "text-role-card"),
+      "text-role-card",
+    );
+  });
 });
