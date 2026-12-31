@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Card } from "../components";
 import {
   computeBacktestWindow,
@@ -146,17 +146,23 @@ export function BacktestView({
   snapshot: BacktestSnapshot;
   noDebtSnapshot?: BacktestSnapshot;
 }) {
+  const noDebtId = useId();
   const [noDebt, setNoDebt] = useState(false);
   const snapshot = noDebt && noDebtSnapshot ? noDebtSnapshot : allSnapshot;
   return (
     <div className="space-y-6">
       {noDebtSnapshot && (
-        <label className="flex items-center gap-2 text-sm">
+        <label
+          htmlFor={noDebtId}
+          className="inline-flex min-h-6 min-w-6 cursor-pointer items-center gap-2 text-sm"
+        >
           <input
+            id={noDebtId}
             type="checkbox"
             data-testid="backtest-no-debt"
             checked={noDebt}
             onChange={(event) => setNoDebt(event.target.checked)}
+            className="h-4 w-4 shrink-0"
           />
           <span>No debt (zero-debt names only, Financials excluded)</span>
         </label>

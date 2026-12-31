@@ -45,7 +45,7 @@ function renderScopeToggle(
           aria-pressed={effectiveScope === scope}
           data-testid={`sector-scope-${scope}`}
           onClick={() => onSelect(scope)}
-          className={`text-xs rounded border px-2 py-0.5 ${
+          className={`min-h-6 min-w-6 text-xs rounded border px-2 py-1 ${
             effectiveScope === scope
               ? "border-zinc-400 bg-zinc-800 text-zinc-100"
               : "border-zinc-600 text-zinc-300 hover:text-zinc-100"
@@ -72,7 +72,7 @@ function renderDebtToggle(debtNone: boolean, onToggle: () => void, testId: strin
       aria-pressed={debtNone}
       data-testid={testId}
       onClick={onToggle}
-      className={`text-xs rounded border px-2 py-0.5 ${
+      className={`min-h-6 min-w-6 text-xs rounded border px-2 py-1 ${
         debtNone
           ? "border-zinc-400 bg-zinc-800 text-zinc-100"
           : "border-zinc-600 text-zinc-300 hover:text-zinc-100"

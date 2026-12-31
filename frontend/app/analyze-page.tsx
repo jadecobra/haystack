@@ -332,7 +332,7 @@ export function AnalyzePage({
                 type="button"
                 data-testid="sections-expand-all"
                 onClick={() => applyOpenSections(new Set(SECTION_IDS))}
-                className="text-zinc-400 hover:text-zinc-100"
+                className="min-h-6 min-w-6 py-1 text-zinc-400 hover:text-zinc-100"
               >
                 Expand all
               </button>
@@ -340,7 +340,7 @@ export function AnalyzePage({
                 type="button"
                 data-testid="sections-collapse-all"
                 onClick={() => applyOpenSections(new Set())}
-                className="text-zinc-400 hover:text-zinc-100"
+                className="min-h-6 min-w-6 py-1 text-zinc-400 hover:text-zinc-100"
               >
                 Collapse all
               </button>
@@ -370,7 +370,7 @@ export function AnalyzePage({
                     aria-pressed={effectivePeersDebtNone}
                     data-testid="peers-debt-toggle"
                     onClick={() => setPeersDebtNone((prev) => !prev)}
-                    className={`text-xs rounded border px-2 py-0.5 ${
+                    className={`min-h-6 min-w-6 text-xs rounded border px-2 py-1 ${
                       effectivePeersDebtNone
                         ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
                         : 'border-zinc-600 text-zinc-300 hover:text-zinc-100'
