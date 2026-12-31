@@ -558,7 +558,7 @@ const eslintConfig = defineConfig([
   },
   {
     files: MIGRATED_PRIMITIVE_FILES.map((file) =>
-      file.replace(/[[\]]/g, "\\$&"),
+      file.replace(/[\\[\]]/g, "\\$&"),
     ),
     rules: {
       "haystack/no-raw-color-classes": "error",
