@@ -59,7 +59,7 @@ export default async function SectorPage({
 
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-zinc-500">
+      <p className="mb-6 text-sm text-muted-2">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href={screenHref}>{indexLabel(initialScope)} screen</TextLink>

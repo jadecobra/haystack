@@ -25,7 +25,7 @@ export function DisclosureButton({
     >
       <span
         aria-hidden="true"
-        className={cn("inline-block text-zinc-500 transition-transform", open && "rotate-90")}
+        className={cn("inline-block text-muted-2 transition-transform", open && "rotate-90")}
       >
         ▸
       </span>

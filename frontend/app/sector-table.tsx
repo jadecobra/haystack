@@ -88,7 +88,7 @@ function renderOeYieldCell(row: SectorRow, text: string, testId: string) {
     <span key="oe-yield" data-testid={testId}>
       {text}
       {row.oe_yield != null && row.oe_basis_note ? (
-        <span className="ml-1 text-xs text-zinc-500">{row.oe_basis_note}</span>
+        <span className="ml-1 text-xs text-muted-2">{row.oe_basis_note}</span>
       ) : null}
     </span>
   );
@@ -176,7 +176,7 @@ export function SectorTable({
           return (
             <span key="price" data-testid="sector-price" title={cell.title ?? undefined}>
               {cell.amount}
-              {cell.asOf ? <span className="ml-1 text-xs text-zinc-500">{cell.asOf}</span> : null}
+              {cell.asOf ? <span className="ml-1 text-xs text-muted-2">{cell.asOf}</span> : null}
             </span>
           );
         }
@@ -238,19 +238,19 @@ export function SectorTable({
       </div>
       {open ? (
         <>
-          <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-note">
+          <p className="text-sm text-muted-2 mb-2" data-testid="sector-table-note">
             {effectiveDebtNone
               ? `${shown.length} of ${group.rows.length} names${data.priceAsOf ? ` · daily snapshot, prices as of ${data.priceAsOf}` : " · daily snapshot"}`
               : sectorTableNote(group, data.priceAsOf)}
             {widen ? <> · {widen}</> : null}
           </p>
           {effectiveDebtNone ? (
-            <p className="text-sm text-zinc-500 mb-2" data-testid="sector-debt-caveat">
+            <p className="text-sm text-muted-2 mb-2" data-testid="sector-debt-caveat">
               {debtCaveat(debtSummary.unknownExcluded)}
             </p>
           ) : null}
           {ownMissingNote ? (
-            <p className="text-sm text-zinc-500 mb-2" data-testid="sector-table-own-missing">
+            <p className="text-sm text-muted-2 mb-2" data-testid="sector-table-own-missing">
               {ownMissingNote}
             </p>
           ) : null}
@@ -348,11 +348,11 @@ export function SectorTopTable({
           {scopeToggle}
         </div>
       </div>
-      <p className="text-sm text-zinc-500 mb-3" data-testid="sector-top-note">
+      <p className="text-sm text-muted-2 mb-3" data-testid="sector-top-note">
         {debtNone ? `${debtView.debtFreeCount} of ${debtView.total} names · ${priceNote}` : priceNote}
       </p>
       {debtNone ? (
-        <p className="text-sm text-zinc-500 mb-3" data-testid="sector-top-debt-caveat">
+        <p className="text-sm text-muted-2 mb-3" data-testid="sector-top-debt-caveat">
           {debtCaveat(debtView.unknownExcluded)}
         </p>
       ) : null}

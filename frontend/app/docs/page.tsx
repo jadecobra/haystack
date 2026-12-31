@@ -12,7 +12,7 @@ export default function DocsPage() {
 
   return (
     <PageShell maxWidth="prose" textAlign="start">
-      <p className="mb-6 text-sm text-zinc-500">
+      <p className="mb-6 text-sm text-muted-2">
         <TextLink href="/">Back to LongMuch</TextLink>
       </p>
 
@@ -58,13 +58,13 @@ export default function DocsPage() {
             </h3>
             <dl className="space-y-2 text-sm sm:text-base">
               <div>
-                <dt className="text-zinc-500">Formula</dt>
+                <dt className="text-muted-2">Formula</dt>
                 <dd className="text-formula font-mono text-sm mt-0.5">
                   {entry.formula}
                 </dd>
               </div>
               <div>
-                <dt className="text-zinc-500">Meaning</dt>
+                <dt className="text-muted-2">Meaning</dt>
                 <dd className="text-zinc-300 mt-0.5">{entry.meaning}</dd>
               </div>
             </dl>
@@ -72,7 +72,7 @@ export default function DocsPage() {
         ))}
       </section>
 
-      <p className="mt-12 text-zinc-500 text-sm">
+      <p className="mt-12 text-muted-2 text-sm">
         <TextLink href="/">Back to LongMuch</TextLink>
       </p>
     </PageShell>

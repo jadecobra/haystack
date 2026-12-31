@@ -89,7 +89,7 @@ function buildTableRows(args: {
           <>
             <div>{treasuryLabel}</div>
             <div
-              className="text-xs text-zinc-500 font-normal mt-0.5 whitespace-normal"
+              className="text-xs text-muted-2 font-normal mt-0.5 whitespace-normal"
               data-testid="dgs30-as-of"
             >
               {dgs30Line}
@@ -293,7 +293,7 @@ export function AnalyzePage({
             >
               <span>{classLabel}</span>
               {classScheme ? (
-                <span className="text-zinc-500"> · {classScheme}</span>
+                <span className="text-muted-2"> · {classScheme}</span>
               ) : null}
             </p>
           ) : null}
@@ -384,16 +384,16 @@ export function AnalyzePage({
                 <>
                   {effectivePeersDebtNone ? (
                     <>
-                      <p className="text-sm text-zinc-500 mb-1" data-testid="peers-debt-count">
+                      <p className="text-sm text-muted-2 mb-1" data-testid="peers-debt-count">
                         {peerDebtSummary.shown.length} of {peerDebtSummary.total} names
                       </p>
-                      <p className="text-sm text-zinc-500 mb-2" data-testid="peers-debt-caveat">
+                      <p className="text-sm text-muted-2 mb-2" data-testid="peers-debt-caveat">
                         {debtCaveat(peerDebtSummary.unknownExcluded)}
                       </p>
                     </>
                   ) : null}
                   {peersSub || peersWidenLink ? (
-                    <p className="text-sm text-zinc-500 mb-2" data-testid="peers-note">
+                    <p className="text-sm text-muted-2 mb-2" data-testid="peers-note">
                       {peersSub}
                       {peersSub && peersWidenLink ? ' · ' : null}
                       {peersWidenLink ? (
@@ -489,7 +489,7 @@ export function AnalyzePage({
                                         <span data-testid="peer-oe-yield">
                                           {text}
                                           {row.oe_yield != null && row.oe_basis_note ? (
-                                            <span className="ml-1 text-xs text-zinc-500">{row.oe_basis_note}</span>
+                                            <span className="ml-1 text-xs text-muted-2">{row.oe_basis_note}</span>
                                           ) : null}
                                         </span>
                                       </td>
@@ -505,7 +505,7 @@ export function AnalyzePage({
                                         <span data-testid="peer-price" title={cell.title ?? undefined}>
                                           {cell.amount}
                                           {cell.asOf ? (
-                                            <span className="ml-1 text-xs text-zinc-500">{cell.asOf}</span>
+                                            <span className="ml-1 text-xs text-muted-2">{cell.asOf}</span>
                                           ) : null}
                                         </span>
                                       </td>
@@ -561,17 +561,17 @@ export function AnalyzePage({
                             {peer.ticker}
                           </Link>
                           {peerRevenue(peer) ? (
-                            <span className="ml-1 text-zinc-500 text-xs sm:text-sm" data-testid="peer-revenue">
+                            <span className="ml-1 text-muted-2 text-xs sm:text-sm" data-testid="peer-revenue">
                               {peerRevenue(peer)}
                             </span>
                           ) : null}
                         </li>
                       ))}
-                      {peersExtra ? <li className="text-zinc-500">{peersExtra}</li> : null}
+                      {peersExtra ? <li className="text-muted-2">{peersExtra}</li> : null}
                     </ul>
                   )}
                   {peersBlank ? (
-                    <p className="text-sm text-zinc-500" data-testid="peers-reason">
+                    <p className="text-sm text-muted-2" data-testid="peers-reason">
                       {peersBlank}
                     </p>
                   ) : null}
