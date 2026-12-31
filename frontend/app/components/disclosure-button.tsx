@@ -21,7 +21,7 @@ export function DisclosureButton({
       data-testid="section-toggle"
       data-section-id={sectionId}
       onClick={() => onToggle(sectionId)}
-      className={cn("inline-flex items-center gap-2 text-left hover:text-white", className)}
+      className={cn("inline-flex min-h-6 min-w-6 items-center gap-2 py-0.5 text-left hover:text-white", className)}
     >
       <span
         aria-hidden="true"
