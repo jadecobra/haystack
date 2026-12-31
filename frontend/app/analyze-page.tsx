@@ -424,6 +424,7 @@ export function AnalyzePage({
                               return (
                               <th
                                 key={header}
+                                scope="col"
                                 aria-sort={key ? (active ? 'descending' : 'none') : undefined}
                                 className={`text-left py-2 sm:py-3 px-2 font-semibold text-zinc-400 whitespace-nowrap sticky top-0 border-b border-edge bg-canvas z-20${
                                   index === 0 ? ' left-0 z-30' : ' border-l border-edge/40'

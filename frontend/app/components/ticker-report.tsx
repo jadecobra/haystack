@@ -169,16 +169,16 @@ export function TickerReport({ report }: TickerReportProps) {
           <table className="w-full min-w-[26rem] text-sm border-separate border-spacing-0">
             <thead>
               <tr className="border-b border-edge text-zinc-400">
-                <th className="py-2 pr-3 text-left font-semibold border-b border-edge">
+                <th scope="col" className="py-2 pr-3 text-left font-semibold border-b border-edge">
                   Measure
                 </th>
-                <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                   Annual yield
                 </th>
-                <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                   Payback (years)
                 </th>
-                <th className="py-2 pl-3 text-left font-semibold border-b border-edge whitespace-nowrap">
+                <th scope="col" className="py-2 pl-3 text-left font-semibold border-b border-edge whitespace-nowrap">
                   Basis
                 </th>
               </tr>
@@ -297,25 +297,25 @@ export function TickerReport({ report }: TickerReportProps) {
             <table className="w-full min-w-[34rem] text-sm border-separate border-spacing-0">
               <thead>
                 <tr className="text-zinc-400">
-                  <th className="py-2 pr-3 text-left font-semibold border-b border-edge whitespace-nowrap">
+                  <th scope="col" className="py-2 pr-3 text-left font-semibold border-b border-edge whitespace-nowrap">
                     Ticker
                   </th>
-                  <th className="py-2 px-3 text-left font-semibold border-b border-edge">
+                  <th scope="col" className="py-2 px-3 text-left font-semibold border-b border-edge">
                     Company
                   </th>
-                  <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                     Price
                   </th>
-                  <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                     Owner Earnings yield
                   </th>
-                  <th className="py-2 px-3 text-left font-semibold border-b border-edge whitespace-nowrap">
+                  <th scope="col" className="py-2 px-3 text-left font-semibold border-b border-edge whitespace-nowrap">
                     Basis
                   </th>
-                  <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                     Payback (years)
                   </th>
-                  <th className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  <th scope="col" className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                     Debt/Equity
                   </th>
                 </tr>
@@ -388,24 +388,24 @@ export function TickerReport({ report }: TickerReportProps) {
               >
                 <thead>
                   <tr className="text-zinc-400">
-                    <th className="py-2 pr-3 text-left font-semibold border-b border-edge whitespace-nowrap">
+                    <th scope="col" className="py-2 pr-3 text-left font-semibold border-b border-edge whitespace-nowrap">
                       Fiscal year
                     </th>
-                    <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                    <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                       Owner Earnings / share
                     </th>
-                    <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                    <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                       30-year Treasury yield
                     </th>
-                    <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                    <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                       Implied value
                     </th>
                     {showFiscalYearEndPrice ? (
                       <>
-                        <th className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                        <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                           Year-end price
                         </th>
-                        <th className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                        <th scope="col" className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
                           Vs. implied
                         </th>
                       </>

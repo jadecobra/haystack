@@ -137,10 +137,15 @@ export function SectorTable({
     if (data.kind === "slug") replaceDebtQuery(next);
   };
   const debtToggle = isFinancials ? null : renderDebtToggle(debtNone, toggleDebt, "sector-debt-toggle");
+  const headerAriaSort: Array<"ascending" | "descending" | "none" | undefined> = [];
   const baseHeaders = SECTOR_TABLE_HEADERS.map((header) => {
     const key = header === "OE yield" ? "oe_yield" : header === "NI margin" ? "ni_margin" : null;
-    if (!key) return header;
+    if (!key) {
+      headerAriaSort.push(undefined);
+      return header;
+    }
     const active = sortKey === key;
+    headerAriaSort.push(active ? "descending" : "none");
     return (
       <button
         key={header}
@@ -217,10 +222,12 @@ export function SectorTable({
       </Link>
     ) : null;
 
+  const Heading = data.kind === "slug" ? "h2" : "h3";
+
   return (
     <section className="mt-6 text-left" data-testid="sector-table" data-level={group.level}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-        <h3 className="text-base sm:text-lg text-zinc-300" data-testid="sector-table-heading">
+        <Heading className="text-base sm:text-lg text-zinc-300" data-testid="sector-table-heading">
           {onToggle ? (
             <DisclosureButton sectionId="sector" open={open} onToggle={onToggle}>
               {sectorTableHeading(data.kind, group, effectiveScope)}
@@ -228,7 +235,7 @@ export function SectorTable({
           ) : (
             sectorTableHeading(data.kind, group, effectiveScope)
           )}
-        </h3>
+        </Heading>
         {open && (debtToggle || scopeToggle) ? (
           <div className="flex flex-wrap items-center gap-2">
             {debtToggle}
@@ -259,7 +266,7 @@ export function SectorTable({
               No debt-free names in this group.
             </p>
           ) : (
-            <DataTable headers={headers} rows={rows} />
+            <DataTable headers={headers} headerAriaSort={headerAriaSort} rows={rows} />
           )}
         </>
       ) : null}
