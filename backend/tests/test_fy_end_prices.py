@@ -376,5 +376,6 @@ class TestFiscalYearEndPrices(unittest.TestCase):
 
         self.assertEqual(first, [quote.Split(date(2024, 6, 10), 10.0)])
         self.assertEqual(second, first)
+        assert prev is not None
         self.assertEqual(prev["price"], 135.0)
         self.assertEqual(len(calls), 1)
