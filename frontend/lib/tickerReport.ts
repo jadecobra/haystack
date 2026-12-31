@@ -1,5 +1,6 @@
 import type { Analysis, MetricRow } from "./analysis.ts";
 import { classificationSchemeLabel } from "./classificationLabel.ts";
+import { COMPANY_BLURBS } from "./companyBlurbs.ts";
 import { paybackSentence } from "./paybackCopy.ts";
 import type { PeersBlock } from "./peersCopy.ts";
 import { sectorSlug, type DebtState } from "./sectorTable.ts";
@@ -122,6 +123,15 @@ export type TickerReport = {
 };
 
 const MAX_PEERS = 5;
+
+export function getCompanyBlurb(ticker: string): string | null {
+  const key = ticker.trim().toUpperCase();
+  if (!key) return null;
+  const entry = Object.prototype.hasOwnProperty.call(COMPANY_BLURBS, key)
+    ? COMPANY_BLURBS[key]
+    : undefined;
+  return entry?.trim() || null;
+}
 
 function finiteOrNull(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -257,7 +267,7 @@ export function buildTickerReport(
       companyName,
       classification: businessClassification,
       sectorSlug: slug,
-      blurb: options?.blurb?.trim() || null,
+      blurb: options?.blurb?.trim() || getCompanyBlurb(ticker),
     },
     dollar: {
       treasuryPct,
