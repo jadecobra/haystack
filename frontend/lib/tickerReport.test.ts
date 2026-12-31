@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Analysis } from "./analysis.ts";
+import { COMPANY_BLURBS } from "./companyBlurbs.ts";
 import type { PeerRow } from "./peersCopy.ts";
-import { buildTickerReport } from "./tickerReport.ts";
+import { buildTickerReport, getCompanyBlurb } from "./tickerReport.ts";
 
 function peerRow(overrides: Partial<PeerRow> = {}): PeerRow {
   return {
@@ -241,6 +242,7 @@ describe("buildTickerReport", () => {
   it("handles missing oe_note, missing blurb, and missing fiscalYearEndPrices", () => {
     const report = buildTickerReport(
       sp1500Analysis({
+        ticker: "XYZ",
         oe_basis_note: "net income (financial)",
         peers: {
           basis: "gics",
@@ -249,7 +251,7 @@ describe("buildTickerReport", () => {
           fallback: false,
           total: 1,
           peers: [],
-          rows: [peerRow({ ticker: "AAPL", current: true, oe_note: null })],
+          rows: [peerRow({ ticker: "XYZ", current: true, oe_note: null })],
         },
       }),
     );
@@ -260,5 +262,25 @@ describe("buildTickerReport", () => {
       assert.equal(row.fiscalYearEndPrice, null);
       assert.equal(row.pctDiff, null);
     }
+  });
+
+  it("uses the curated blurb by default for a curated ticker", () => {
+    const report = buildTickerReport(sp1500Analysis({ ticker: "aapl" }));
+    assert.equal(report.business.blurb, COMPANY_BLURBS.AAPL);
+    assert.equal(getCompanyBlurb("aapl"), COMPANY_BLURBS.AAPL);
+  });
+
+  it("returns null for an uncurated ticker", () => {
+    const report = buildTickerReport(sp1500Analysis({ ticker: "INTC" }));
+    assert.equal(report.business.blurb, null);
+    assert.equal(getCompanyBlurb("INTC"), null);
+    assert.equal(getCompanyBlurb("toString"), null);
+  });
+
+  it("lets an explicit options.blurb override the curated blurb", () => {
+    const report = buildTickerReport(sp1500Analysis({ ticker: "AAPL" }), {
+      blurb: "  Custom override blurb.  ",
+    });
+    assert.equal(report.business.blurb, "Custom override blurb.");
   });
 });
