@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Analysis } from "./analysis.ts";
+import { parseAnalysis, type Analysis } from "./analysis.ts";
 import { COMPANY_BLURBS } from "./companyBlurbs.ts";
 import type { PeerRow } from "./peersCopy.ts";
 import { buildTickerReport, getCompanyBlurb } from "./tickerReport.ts";
@@ -282,5 +282,37 @@ describe("buildTickerReport", () => {
       blurb: "  Custom override blurb.  ",
     });
     assert.equal(report.business.blurb, "Custom override blurb.");
+  });
+
+  it("parses only finite positive fiscal_year_end_prices in parseAnalysis", () => {
+    const parsed = parseAnalysis({
+      ticker: "AAPL",
+      years: ["2024", "2025"],
+      rows: [],
+      fiscal_year_end_prices: {
+        "2024": 250.42,
+        "2025": 0,
+        "2023": -5,
+        "2022": Number.NaN,
+        "2021": Number.POSITIVE_INFINITY,
+        "2020": "bad",
+      },
+    });
+    assert.deepEqual(parsed?.fiscal_year_end_prices, { "2024": 250.42 });
+
+    const missing = parseAnalysis({
+      ticker: "AAPL",
+      years: ["2024"],
+      rows: [],
+    });
+    assert.equal(missing?.fiscal_year_end_prices, undefined);
+
+    const empty = parseAnalysis({
+      ticker: "AAPL",
+      years: ["2024"],
+      rows: [],
+      fiscal_year_end_prices: { "2024": -1 },
+    });
+    assert.equal(empty?.fiscal_year_end_prices, null);
   });
 });

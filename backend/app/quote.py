@@ -15,6 +15,7 @@ import os
 import re
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import Future
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -27,17 +28,20 @@ logger = logging.getLogger(__name__)
 _UA = "LongMuch/1.0 (contact@longmuch.local)"
 _CACHE_DIR = Path(__file__).resolve().parent.parent / ".cache" / "quotes"
 _CACHE_TTL_S = 24 * 3600
+_FY_PRICES_MEM_MAX_ENTRIES = 512
 _SYMBOL_RE = re.compile(r"^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$")
 
 _lock = threading.Lock()
 _mem: dict[str, tuple[float, dict[str, Any]]] = {}
+_fy_prices_mem: OrderedDict[str, tuple[float, dict[str, float]]] = OrderedDict()
 _inflight: dict[str, Future] = {}
 
 
 def clear_mem_cache() -> None:
-    """Clear the in-memory quote cache."""
+    """Clear the in-memory quote and fiscal year-end price caches."""
     with _lock:
         _mem.clear()
+        _fy_prices_mem.clear()
 
 
 class Split(NamedTuple):
@@ -125,6 +129,151 @@ def _read_splits_disk(ticker: str, *, max_age_s: float | None) -> list[Split] | 
 def _write_splits_disk(ticker: str, splits: list[Split]) -> None:
     payload = [{"ex_date": s.ex_date.isoformat(), "ratio": s.ratio} for s in splits]
     _write_json(f"{ticker}.splits.json", payload)
+
+
+def _fy_prices_cache_key(symbol: str, targets: dict[str, date]) -> str:
+    joined = ",".join(f"{yr}={targets[yr].isoformat()}" for yr in sorted(targets))
+    return f"{symbol}:{joined}"
+
+
+def _read_fy_prices_disk(
+    ticker: str,
+    targets: dict[str, date],
+    *,
+    max_age_s: float | None,
+) -> dict[str, float] | None:
+    raw = _read_json(f"{ticker}.fy_prices.json", max_age_s=max_age_s)
+    if not isinstance(raw, dict):
+        return None
+    cached_targets = raw.get("targets")
+    cached_prices = raw.get("prices")
+    if not isinstance(cached_targets, dict) or not isinstance(cached_prices, dict):
+        return None
+    expected = {yr: d.isoformat() for yr, d in targets.items()}
+    if cached_targets != expected:
+        return None
+    out: dict[str, float] = {}
+    for yr, val in cached_prices.items():
+        if isinstance(yr, str) and not isinstance(val, bool):
+            try:
+                price = float(val)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(price) and price > 0:
+                out[yr] = round(price, 2)
+    return out
+
+
+def _write_fy_prices_disk(
+    ticker: str,
+    targets: dict[str, date],
+    prices: dict[str, float],
+) -> None:
+    payload = {
+        "targets": {yr: d.isoformat() for yr, d in sorted(targets.items())},
+        "prices": {yr: prices[yr] for yr in sorted(prices)},
+    }
+    _write_json(f"{ticker}.fy_prices.json", payload)
+
+
+def _put_fy_prices_mem(key: str, prices: dict[str, float], now: float) -> None:
+    with _lock:
+        _fy_prices_mem.pop(key, None)
+        _fy_prices_mem[key] = (now, dict(prices))
+        while len(_fy_prices_mem) > _FY_PRICES_MEM_MAX_ENTRIES:
+            _fy_prices_mem.popitem(last=False)
+
+
+def _parse_yahoo_daily_closes(payload: dict[str, Any]) -> list[tuple[date, float]]:
+    """Parse split-adjusted daily closes (never dividend-adjusted adjclose)."""
+    if not isinstance(payload, dict):
+        return []
+    chart = payload.get("chart")
+    if not isinstance(chart, dict):
+        return []
+    results = chart.get("result")
+    if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+        return []
+    entry = results[0]
+    timestamps = entry.get("timestamp")
+    indicators = entry.get("indicators")
+    if not isinstance(timestamps, list) or not isinstance(indicators, dict):
+        return []
+    quotes = indicators.get("quote")
+    if not isinstance(quotes, list) or not quotes or not isinstance(quotes[0], dict):
+        return []
+    closes = quotes[0].get("close")
+    if not isinstance(closes, list):
+        return []
+    by_day: dict[date, float] = {}
+    for ts, raw_close in zip(timestamps, closes):
+        if ts is None or isinstance(ts, bool) or raw_close is None or isinstance(raw_close, bool):
+            continue
+        try:
+            day = datetime.fromtimestamp(int(ts), tz=UTC).date()
+            close = float(raw_close)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        if not math.isfinite(close) or close <= 0:
+            continue
+        by_day[day] = round(close, 2)
+    return sorted(by_day.items(), key=lambda pair: pair[0])
+
+
+def _fetch_yahoo_daily_closes(
+    ticker: str,
+    start: date,
+    end: date,
+    *,
+    host: str = "query1.finance.yahoo.com",
+) -> list[tuple[date, float]] | None:
+    url = f"https://{host}/v8/finance/chart/{_yahoo_symbol(ticker)}"
+    period1 = int(datetime.combine(start, datetime.min.time(), tzinfo=UTC).timestamp())
+    period2 = int(datetime.combine(end, datetime.min.time(), tzinfo=UTC).timestamp())
+    with httpx.Client(timeout=5.0, headers={"User-Agent": _UA}) as client:
+        resp = client.get(
+            url,
+            params={
+                "period1": period1,
+                "period2": period2,
+                "interval": "1d",
+                "events": "splits",
+            },
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    if not isinstance(payload, dict):
+        return None
+    chart = payload.get("chart")
+    if not isinstance(chart, dict):
+        return None
+    results = chart.get("result")
+    if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+        return None
+    return _parse_yahoo_daily_closes(payload)
+
+
+def _match_fy_end_prices(
+    daily_closes: list[tuple[date, float]],
+    targets: dict[str, date],
+    *,
+    window_days: int = 10,
+) -> dict[str, float]:
+    out: dict[str, float] = {}
+    if not daily_closes:
+        return out
+    for yr, target in targets.items():
+        floor = target - timedelta(days=window_days)
+        best: float | None = None
+        for day, close in daily_closes:
+            if day < floor:
+                continue
+            if day > target:
+                break
+            best = close
+        if best is not None:
+            out[yr] = round(best, 2)
+    return out
 
 
 def _parse_yahoo(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -468,3 +617,83 @@ def recent_splits(ticker: str) -> list[Split]:
     except OSError:
         pass
     return splits
+
+
+def fiscal_year_end_prices(
+    ticker: str,
+    years: list[int] | list[str],
+    *,
+    period_ends: dict[int, date] | dict[str, date] | None = None,
+) -> dict[str, float]:
+    """Return {year: closing_price} aligned to each fiscal period end; fail-soft to {}."""
+    symbol = _normalize_symbol(ticker)
+    if not symbol or not years:
+        return {}
+
+    normalized_ends: dict[str, date] = {
+        str(k): v for k, v in (period_ends or {}).items() if isinstance(v, date)
+    }
+    targets: dict[str, date] = {}
+    for raw_y in years:
+        try:
+            y_int = int(raw_y)
+        except (TypeError, ValueError):
+            continue
+        y_str = str(y_int)
+        end_date = normalized_ends.get(y_str)
+        targets[y_str] = end_date if end_date is not None else date(y_int, 12, 31)
+
+    if not targets:
+        return {}
+
+    key = _fy_prices_cache_key(symbol, targets)
+    now = time.time()
+    with _lock:
+        hit = _fy_prices_mem.get(key)
+        if hit and now - hit[0] < _CACHE_TTL_S:
+            _fy_prices_mem.move_to_end(key)
+            return dict(hit[1])
+        if hit is not None:
+            _fy_prices_mem.pop(key, None)
+
+    fresh = _read_fy_prices_disk(symbol, targets, max_age_s=_CACHE_TTL_S)
+    if fresh is not None:
+        _put_fy_prices_mem(key, fresh, now)
+        return dict(fresh)
+
+    start = min(targets.values()) - timedelta(days=10)
+    end = max(targets.values()) + timedelta(days=2)
+    closes: list[tuple[date, float]] | None = None
+    errors: list[str] = []
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            result = _fetch_yahoo_daily_closes(symbol, start, end, host=host)
+        except (httpx.HTTPError, ValueError) as exc:
+            errors.append(f"{host}: {type(exc).__name__}")
+            continue
+        if result is not None:
+            closes = result
+            break
+        errors.append(f"{host}: empty")
+
+    if closes is None:
+        stale = _read_fy_prices_disk(symbol, targets, max_age_s=None)
+        safe_symbol = symbol.replace("\r", "").replace("\n", "")
+        logger.warning(
+            "fiscal year-end price fetch failed for %s (%s); %s",
+            safe_symbol,
+            ", ".join(errors),
+            "using stale cache" if stale is not None else "no cache available",
+        )
+        if stale is not None:
+            _put_fy_prices_mem(key, stale, now)
+            return dict(stale)
+        return {}
+
+    prices = _match_fy_end_prices(closes, targets)
+    try:
+        _write_fy_prices_disk(symbol, targets, prices)
+    except OSError:
+        pass
+    _put_fy_prices_mem(key, prices, now)
+    return dict(prices)

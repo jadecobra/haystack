@@ -23,6 +23,7 @@ export type Analysis = {
   treasury_dgs30_as_of?: string | null;
   previous_close?: number | null;
   previous_close_as_of?: string | null;
+  fiscal_year_end_prices?: Record<string, number> | null;
   groups?: MetricGroup[];
   cik?: string | null;
   payback?: PaybackBlock | null;
@@ -129,6 +130,19 @@ function parsePayback(value: unknown): PaybackBlock | null | undefined {
   };
 }
 
+function parseFiscalYearEndPrices(value: unknown): Record<string, number> | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const prices: Record<string, number> = {};
+  for (const [year, price] of Object.entries(value)) {
+    if (typeof price === 'number' && Number.isFinite(price) && price > 0) {
+      prices[year] = price;
+    }
+  }
+  return Object.keys(prices).length > 0 ? prices : null;
+}
+
 export function parseAnalysis(value: unknown): Analysis | null {
   if (!isRecord(value)) return null;
   if (typeof value.ticker !== 'string') return null;
@@ -200,6 +214,7 @@ export function parseAnalysis(value: unknown): Analysis | null {
     treasury_dgs30_as_of: optionalString(value.treasury_dgs30_as_of),
     previous_close: optionalNumber(value.previous_close),
     previous_close_as_of: optionalString(value.previous_close_as_of),
+    fiscal_year_end_prices: parseFiscalYearEndPrices(value.fiscal_year_end_prices),
     groups,
     cik: optionalString(value.cik),
     payback,

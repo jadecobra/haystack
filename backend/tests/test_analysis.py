@@ -247,6 +247,10 @@ class TestSourcesFixture(unittest.TestCase):
                 "app.quote.previous_close",
                 return_value={"price": 10, "as_of": "2024-01-01"},
             ),
+            mock.patch(
+                "app.quote.fiscal_year_end_prices",
+                return_value={},
+            ),
         ):
             payload = analyze("ZZZ", prefer_fixture=False)
         message = payload["message"]
