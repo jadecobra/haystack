@@ -3,7 +3,9 @@
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Button, Card, DataTable, DisclosureButton, Input, PageShell, TextLink } from './components';
+import { TickerReport } from './components/ticker-report';
 import { paybackSentence } from '../lib/paybackCopy';
+import { buildTickerReport } from '../lib/tickerReport';
 import { buildTickerSummary } from '../lib/tickerSummary';
 import { debtCaveat, debtFilterSummary, isFinancialsSector } from '../lib/debtFilter';
 import {
@@ -359,6 +361,9 @@ export function AnalyzePage({
               {WAIT_STATUS}
             </p>
           )}
+          {view.kind === 'ready' && ready ? (
+            <TickerReport report={buildTickerReport(ready)} />
+          ) : null}
           <div className="mb-2 flex justify-end gap-4 text-sm">
             <button
               type="button"
