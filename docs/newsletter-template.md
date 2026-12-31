@@ -32,7 +32,7 @@ Write two or three sentences in plain words. Name what the company sells, who pa
 
 ---
 
-### How much is a dollar worth?
+### How much is a dollar of `{{TICKER}}` worth?
 
 I use the 30-year U.S. Treasury bond as my "risk-free" baseline. Then I compare `{{COMPANY_NAME}}`'s owner earnings yield against it, using the conservative figure (the lower of the latest fiscal year and the 5-year average).
 
@@ -40,7 +40,7 @@ I use the 30-year U.S. Treasury bond as my "risk-free" baseline. Then I compare 
 
 | Measure | Annual yield | Payback (years) | Basis |
 | :--- | ---: | ---: | :--- |
-| 30-year Treasury (`DGS30`) | `{{DGS30_PCT}}` | `{{TREASURY_YEARS}}` | As of `{{DGS30_AS_OF}}` |
+| 30-year Treasury yield | `{{DGS30_PCT}}` | `{{TREASURY_YEARS}}` | As of `{{DGS30_AS_OF}}` |
 | `{{TICKER}}` owner earnings (latest) | `{{OE_YIELD_LATEST}}` | `{{PAYBACK_LATEST}}` | `{{FY_LATEST}}` 10-K |
 | `{{TICKER}}` owner earnings (5-year average) | `{{OE_YIELD_5Y}}` | `{{PAYBACK_5Y}}` | Up to 5 fiscal years |
 
@@ -52,7 +52,7 @@ Does this give me a clear choice of where to invest **$1** between `{{COMPANY_NA
 
 ---
 
-### How does `{{TICKER}}` stack up?
+### How does `{{TICKER}}` stack up against its top `{{PEER_COUNT}}` peers?
 
 Here is how `{{COMPANY_NAME}}` compares to its peers in `{{SUB_INDUSTRY}}`, using the same conservative basis:
 
@@ -67,13 +67,13 @@ Add one or two sentences comparing `{{TICKER}}` to the peer group. Tie the obser
 
 ---
 
-### How much and how long?
+### Year-end market price vs. Owner Earnings per share valuation
 
 One year can mislead me. Here is `{{COMPANY_NAME}}`'s **Treasury-implied value** (`Owner Earnings / 30 Year Treasury per Share`) from `{{FY_START}}` to `{{FY_END}}` 10-K filings, compared to each fiscal year-end closing price.
 
 > If the market priced `{{COMPANY_NAME}}`'s owner earnings at the 30-year Treasury yield of that year, with zero growth, that column shows what one share would be worth.
 
-| Fiscal year | Owner earnings per share | 30-year Treasury (`DGS30`) | Treasury-implied value per share | Fiscal year-end price | Above or below line |
+| Fiscal year | Owner Earnings per share | 30-year Treasury yield | Treasury-implied value per share | Year-end price | Above or below line |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `{{FY}}` | `{{OE_PS}}` | `{{DGS30_YR}}` | `{{OE_PS / DGS30_YR}}` | `{{YR_END_PRICE}}` | `{{PCT_DIFF}}` |
 
@@ -100,6 +100,6 @@ Does `{{PRICE}}` buy enough cash over the long run?
 
 ### Pre-send checklist
 
-- Match the `DGS30` date (`{{DGS30_AS_OF}}`) to the price date so both reflect the same market snapshot.
+- Match the 30-year Treasury yield date (`{{DGS30_AS_OF}}`) to the price date so both reflect the same market snapshot.
 - Confirm every peer row uses the same conservative basis (`latest` or `5y avg`).
 - Verify the sector link resolves for S&P 1500 names. Remove the link for non-S&P tickers that use `ICB` or `SEC SIC`.

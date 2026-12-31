@@ -514,7 +514,14 @@ async function waitForMetrics(page, timeoutMs, bag) {
       throw alertErr;
     }
     const headings = await page.locator('[data-testid="company-heading"]').allTextContents().catch(() => []);
-    const readyHeading = headings.map((text) => text.trim()).find((text) => /source\s*:/i.test(text));
+    const sources = await page.locator('[data-testid="sec-source-link"]').allTextContents().catch(() => []);
+    const hasReadySource = sources.some((text) => /source\s*:/i.test(text));
+    const trimmedHeadings = headings.map((text) => text.trim()).filter(Boolean);
+    const readyHeading =
+      trimmedHeadings.find((text) => /source\s*:/i.test(text)) ||
+      (hasReadySource
+        ? trimmedHeadings.find((text) => !/\bFinancial Metrics\b/.test(text)) || ''
+        : '');
     if (readyHeading) {
       heading = readyHeading;
       break;
@@ -524,7 +531,7 @@ async function waitForMetrics(page, timeoutMs, bag) {
   if (!heading) throw edgarTimeout('EDGAR timeout waiting for metrics table');
   const alertErr = await readAlertError(page, {});
   if (alertErr) throw alertErr;
-  if (!/·|Apple/.test(heading)) throw new Error('company name is missing');
+  if (!/·|\([^)]+\)|Apple/.test(heading)) throw new Error('company name is missing');
   await expandSections(page);
   const metricsTable = page.locator('table').first();
   if ((await metricsTable.count()) < 1) throw new Error('metrics table is missing');
@@ -630,7 +637,10 @@ async function runClickThrough(options = {}) {
 
       await record(width, 'sector', async (bag) => {
         const headings = await page.locator('[data-testid="company-heading"]').allTextContents().catch(() => []);
-        const onReadyAapl = headings.some((text) => /source\s*:/i.test(text));
+        const sources = await page.locator('[data-testid="sec-source-link"]').allTextContents().catch(() => []);
+        const onReadyAapl =
+          headings.some((text) => /source\s*:/i.test(text)) ||
+          sources.some((text) => /source\s*:/i.test(text));
         if (!onReadyAapl) {
           const response = await page.goto(`${origin}/AAPL`, { waitUntil: 'domcontentloaded', timeout: 30000 });
           if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
@@ -896,8 +906,17 @@ function fixtureAnalyzeAllowed(env) {
 
 function analyzeSourceReady(text, allowFixture) {
   if (!text) return false;
-  if (text.includes('source : EDGAR')) return true;
-  return allowFixture === true && text.includes('source : FIXTURE');
+  if (
+    text.includes('Source: SEC filings (EDGAR)') ||
+    text.includes('source : EDGAR')
+  ) {
+    return true;
+  }
+  return (
+    allowFixture === true &&
+    (text.includes('Source: SEC filings (FIXTURE)') ||
+      text.includes('source : FIXTURE'))
+  );
 }
 
 module.exports = {
@@ -1213,7 +1232,9 @@ if (require.main === module) (async () => {
       const html = await page.content();
       fs.writeFileSync(path.join(outDir, 'after-click.html'), html);
       await page.screenshot({ path: path.join(outDir, 'after-click.png'), fullPage: true, caret: 'initial' });
-      const hasTable = html.includes('Financial Metrics');
+      const hasTable =
+        html.includes('Financial Metrics') ||
+        html.includes('data-testid="sec-source-link"');
       const readyGroups = await page.locator('th[scope="colgroup"]').count();
       fs.writeFileSync(
         path.join(outDir, 'after-click.meta.txt'),
