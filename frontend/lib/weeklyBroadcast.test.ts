@@ -226,9 +226,9 @@ describe("GET /api/newsletter/weekly", () => {
     const expectedHeadings = [
       "Price is what I pay",
       "What am I actually buying?",
-      "How much is a dollar worth?",
-      "How does LULU stack up?",
-      "How much and how long?",
+      "How much is a dollar of LULU worth?",
+      "How does LULU stack up against its top",
+      "Year-end market price vs. OE/share valuation",
       "Value is what I get",
     ];
     for (const part of [html, text]) {

@@ -57,12 +57,27 @@ export function TickerReport({ report }: TickerReportProps) {
   const showFiscalYearEndPrice = history.rows.some(
     (row) => row.fiscalYearEndPrice !== null,
   );
+  const peerCount = peers.rows.filter((row) => !row.current).length;
   const avgLabel =
     dollar.avgYears !== null ? `${dollar.avgYears}y avg` : "5y avg";
-  const industryText =
-    business.classification?.industry ??
-    business.classification?.sicDescription ??
-    null;
+  const paybackParts: string[] = [];
+  if (dollar.conservativePaybackYears !== null) {
+    const basisPart = dollar.conservativeBasis
+      ? ` (${dollar.conservativeBasis})`
+      : "";
+    const latestPart =
+      dollar.latestPaybackYears !== null &&
+      dollar.conservativeBasis !== "latest"
+        ? ` (about ${formatYears(dollar.latestPaybackYears)} years from latest owner earnings)`
+        : "";
+    paybackParts.push(
+      `I get my money back in about ${formatYears(dollar.conservativePaybackYears)} years${basisPart}${latestPart}`,
+    );
+    if (dollar.treasuryYears !== null) {
+      paybackParts[paybackParts.length - 1] +=
+        ` versus about ${formatYears(dollar.treasuryYears)} years at the 30-year Treasury`;
+    }
+  }
 
   return (
     <div
@@ -76,7 +91,24 @@ export function TickerReport({ report }: TickerReportProps) {
         <h3 className="text-base font-semibold text-zinc-100 mb-2">
           Price is what I pay
         </h3>
-        {price.price !== null ? (
+        {price.price !== null && dollar.conservativeYield !== null ? (
+          <p className="mb-2">
+            A share of <span className="text-zinc-100">{price.ticker}</span>{" "}
+            earns{" "}
+            <span className="font-semibold text-zinc-100">
+              {formatPct(dollar.conservativeYield)}
+            </span>{" "}
+            of its price in conservative owner earnings
+            {dollar.conservativeBasis
+              ? ` (based on its ${dollar.conservativeBasis})`
+              : ""}{" "}
+            at the last close of{" "}
+            <span className="font-semibold text-zinc-100">
+              {formatUsd(price.price)}
+            </span>
+            .{paybackParts.length > 0 ? ` ${paybackParts.join(" ")}.` : ""}
+          </p>
+        ) : price.price !== null ? (
           <p className="mb-2">
             A share of <span className="text-zinc-100">{displayName}</span>{" "}
             costs{" "}
@@ -92,57 +124,44 @@ export function TickerReport({ report }: TickerReportProps) {
         )}
         <p className="text-zinc-400">
           Owner earnings yield turns a stock price back into an annual cash
-          return you can compare to the 30-year U.S. Treasury bond.
+          return I can compare to the 30-year U.S. Treasury bond.
         </p>
       </section>
 
-      <section
-        className="rounded-card border border-edge p-4"
-        data-testid="report-section-business"
-      >
-        <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          What am I actually buying?
-        </h3>
-        <p className="font-medium text-zinc-100">
-          {business.companyName
-            ? `${business.companyName} (${business.ticker})`
-            : business.ticker}
-        </p>
-        {business.classification ? (
-          <p className="mt-1 text-zinc-300">
-            <span className="text-zinc-400">Industry: </span>
-            {showSectorLink && business.sectorSlug ? (
+      {business.blurb || (showSectorLink && business.sectorSlug) ? (
+        <section
+          className="rounded-card border border-edge p-4"
+          data-testid="report-section-business"
+        >
+          <h3 className="text-base font-semibold text-zinc-100 mb-2">
+            What am I actually buying?
+          </h3>
+          {business.blurb ? (
+            <p className="text-zinc-300" data-testid="report-business-blurb">
+              {business.blurb}
+            </p>
+          ) : null}
+          {showSectorLink && business.sectorSlug ? (
+            <p className={business.blurb ? "mt-2 text-zinc-400" : "text-zinc-400"}>
+              Sector:{" "}
               <Link
                 href={`/sector/${business.sectorSlug}`}
                 data-testid="report-sector-link"
                 className="underline underline-offset-4 text-zinc-200 hover:text-white"
               >
-                {business.classification.sector}
+                {business.classification?.sector}
               </Link>
-            ) : (
-              business.classification.sector ?? "—"
-            )}
-            {industryText ? `, ${industryText}` : null}
-            {business.classification.schemeLabel ? (
-              <span className="ml-2 text-xs text-zinc-500">
-                {business.classification.schemeLabel}
-              </span>
-            ) : null}
-          </p>
-        ) : null}
-        {business.blurb ? (
-          <p className="mt-2 text-zinc-400" data-testid="report-business-blurb">
-            {business.blurb}
-          </p>
-        ) : null}
-      </section>
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       <section
         className="rounded-card border border-edge p-4"
         data-testid="report-section-dollar"
       >
         <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          How much is a dollar worth?
+          How much is a dollar of {price.ticker} worth?
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[26rem] text-sm border-separate border-spacing-0">
@@ -245,9 +264,6 @@ export function TickerReport({ report }: TickerReportProps) {
               dollar each year than the 30-year Treasury.
             </li>
           ) : null}
-          {dollar.paybackSummary ? (
-            <li className="text-zinc-400">{dollar.paybackSummary}</li>
-          ) : null}
         </ul>
       </section>
 
@@ -256,7 +272,9 @@ export function TickerReport({ report }: TickerReportProps) {
         data-testid="report-section-peers"
       >
         <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          How does {price.ticker} stack up?
+          {peerCount > 0
+            ? `How does ${price.ticker} stack up against its top ${peerCount} peers?`
+            : `How does ${price.ticker} stack up?`}
         </h3>
         {peers.subIndustry || peers.group ? (
           <p className="mb-2 text-zinc-400">
@@ -344,7 +362,7 @@ export function TickerReport({ report }: TickerReportProps) {
         data-testid="report-section-history"
       >
         <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          How much and how long?
+          Year-end market price vs. OE/share valuation
         </h3>
         {history.rows.length > 0 ? (
           <>

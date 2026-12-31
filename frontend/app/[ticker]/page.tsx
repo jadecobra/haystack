@@ -108,7 +108,11 @@ async function TickerAnalysis({
     <AnalyzePage
       key={symbol}
       initialTicker={symbol}
-      seoSummary={<TickerSeoSummary symbol={symbol} />}
+      seoSummary={
+        initialView.kind === 'ready' ? undefined : (
+          <TickerSeoSummary symbol={symbol} />
+        )
+      }
       afterResults={
         <div className="mx-auto mt-8 w-full max-w-xl text-left">
           <NewsletterSignup source="ticker" />

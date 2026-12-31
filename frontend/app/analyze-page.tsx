@@ -4,9 +4,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Button, Card, DataTable, DisclosureButton, Input, PageShell, TextLink } from './components';
 import { TickerReport } from './components/ticker-report';
-import { paybackSentence } from '../lib/paybackCopy';
 import { buildTickerReport } from '../lib/tickerReport';
-import { buildTickerSummary } from '../lib/tickerSummary';
 import { debtCaveat, debtFilterSummary, isFinancialsSector } from '../lib/debtFilter';
 import {
   classificationLabel,
@@ -107,11 +105,6 @@ function buildTableRows(args: {
     }
   }
   return tableRows;
-}
-
-function headingWithCompany(ticker: string, companyName?: string | null): string {
-  const name = companyName?.trim();
-  return name ? `${ticker} · ${name}` : ticker;
 }
 
 function syncOpenSectionsQuery(value: string | null) {
@@ -219,19 +212,6 @@ export function AnalyzePage({
       : [];
 
   const sourceLabel = (ready?.source || 'api').toUpperCase();
-  const paybackLine = ready ? paybackSentence(ready.ticker, ready.payback) : null;
-  const tickerSummary = ready
-    ? buildTickerSummary({
-        ticker: ready.ticker,
-        years: ready.years,
-        rows: ready.rows,
-        message: ready.message,
-        previous_close: ready.previous_close,
-        payback: ready.payback,
-        peers: ready.peers,
-        paybackLine,
-      })
-    : null;
   const classLabel = ready ? classificationLabel(ready.classification) : null;
   const classScheme = ready ? classificationSchemeLabel(ready.classification) : null;
   const peersBlock = ready?.peers ?? null;
@@ -296,60 +276,26 @@ export function AnalyzePage({
 
       {(view.kind === 'waiting' || view.kind === 'ready') && cardTicker && (
         <Card variant="raised" className="overflow-hidden text-left">
-          {ready?.previous_close != null ? (
-            <p
-              className="text-lg sm:text-xl text-zinc-300 mb-1"
-              data-testid="previous-close"
-            >
-              Previous close{' '}
-              <span className="font-semibold">
-                ${Number(ready.previous_close).toFixed(2)}
-              </span>
-              {ready.previous_close_as_of
-                ? ` as of ${ready.previous_close_as_of}`
-                : ''}
-            </p>
-          ) : null}
           <h2
-            className="text-lg sm:text-xl text-zinc-300 mb-4 break-words"
+            className="text-lg sm:text-xl font-semibold text-zinc-100 mb-1 break-words"
             data-testid="company-heading"
           >
             {view.kind === 'waiting'
               ? `${cardTicker} Financial Metrics`
-              : `${headingWithCompany(cardTicker, ready?.company_name)} Financial Metrics | source : ${sourceLabel}`}
+              : ready?.company_name?.trim()
+                ? `${ready.company_name.trim()} (${cardTicker})`
+                : cardTicker}
           </h2>
           {classLabel ? (
-            <p className="mb-2 text-sm sm:text-base" data-testid="classification">
+            <p
+              className="mb-4 text-sm sm:text-base text-zinc-400"
+              data-testid="classification"
+            >
               <span>{classLabel}</span>
               {classScheme ? (
-                <span className="ml-2 text-xs text-zinc-500">{classScheme}</span>
+                <span className="text-zinc-500"> · {classScheme}</span>
               ) : null}
             </p>
-          ) : null}
-          {view.kind === 'ready' && ready ? (
-            <p className="mb-4">
-              <TextLink
-                href={`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent((ready.cik && ready.cik.trim()) || ready.ticker)}&type=10-K&dateb=&owner=include&count=40`}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="sec-source-link"
-              >
-                Source: SEC filings
-              </TextLink>
-            </p>
-          ) : null}
-          {view.kind === 'ready' && tickerSummary ? (
-            <section
-              className="text-sm sm:text-base text-zinc-300 mb-4"
-              data-testid="ticker-summary"
-            >
-              {tickerSummary}
-              {ready?.oe_basis_note ? (
-                <span className="ml-1 text-xs text-zinc-500" data-testid="oe-basis-note">
-                  {ready.oe_basis_note}
-                </span>
-              ) : null}
-            </section>
           ) : null}
           {view.kind === 'waiting' && (
             <p
@@ -368,23 +314,37 @@ export function AnalyzePage({
               })}
             />
           ) : null}
-          <div className="mb-2 flex justify-end gap-4 text-sm">
-            <button
-              type="button"
-              data-testid="sections-expand-all"
-              onClick={() => applyOpenSections(new Set(SECTION_IDS))}
-              className="text-zinc-400 hover:text-zinc-100"
-            >
-              Expand all
-            </button>
-            <button
-              type="button"
-              data-testid="sections-collapse-all"
-              onClick={() => applyOpenSections(new Set())}
-              className="text-zinc-400 hover:text-zinc-100"
-            >
-              Collapse all
-            </button>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-4 text-sm">
+            {view.kind === 'ready' && ready ? (
+              <TextLink
+                href={`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent((ready.cik && ready.cik.trim()) || ready.ticker)}&type=10-K&dateb=&owner=include&count=40`}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="sec-source-link"
+              >
+                Source: SEC filings ({sourceLabel})
+              </TextLink>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                data-testid="sections-expand-all"
+                onClick={() => applyOpenSections(new Set(SECTION_IDS))}
+                className="text-zinc-400 hover:text-zinc-100"
+              >
+                Expand all
+              </button>
+              <button
+                type="button"
+                data-testid="sections-collapse-all"
+                onClick={() => applyOpenSections(new Set())}
+                className="text-zinc-400 hover:text-zinc-100"
+              >
+                Collapse all
+              </button>
+            </div>
           </div>
           <DataTable
             headers={headers}

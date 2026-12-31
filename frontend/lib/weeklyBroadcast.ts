@@ -440,7 +440,7 @@ function renderReportEmailHtml(report: TickerReport): string {
     paragraphHtml(
       `<strong>Industry:</strong> ${industryLine} (${escapeHtml(schemeLabel)})`,
     ),
-    sectionHeadingHtml("How much is a dollar worth?"),
+    sectionHeadingHtml(`How much is a dollar of ${ticker} worth?`),
     paragraphHtml(
       `I compare ${safeCompany}'s owner earnings yield to the 30-year U.S. Treasury bond (<code>DGS30</code>) as of ${safeTreasuryAsOf}.`,
     ),
@@ -479,7 +479,11 @@ function renderReportEmailHtml(report: TickerReport): string {
     paragraphHtml(
       `<strong>In the 30-year Treasury:</strong> $1 pays <strong>${escapeHtml(treasuryCents)} cents</strong> a year (as of ${safeTreasuryAsOf}).<br><strong>In ${safeCompany} at ${safePrice}:</strong> $1 buys <strong>${escapeHtml(consCents)} cents</strong> of owner earnings a year on the ${safeConsBasis} basis (about <strong>${escapeHtml(consOePerShare)}</strong> per share), or a <strong>${escapeHtml(consPayback)}-year</strong> payback at a flat pace.<br><strong>The gap:</strong> ${spreadLine}`,
     ),
-    sectionHeadingHtml(`How does ${ticker} stack up?`),
+    sectionHeadingHtml(
+      report.peers.rows.filter((r) => !r.current).length > 0
+        ? `How does ${ticker} stack up against its top ${report.peers.rows.filter((r) => !r.current).length} peers?`
+        : `How does ${ticker} stack up?`,
+    ),
     paragraphHtml(
       `Comparison in ${escapeHtml(report.peers.subIndustry ?? sector ?? "the snapshot")}, using conservative owner earnings yield:`,
     ),
@@ -495,7 +499,7 @@ function renderReportEmailHtml(report: TickerReport): string {
     "</tr>",
     peerRowsHtml,
     "</table>",
-    sectionHeadingHtml("How much and how long?"),
+    sectionHeadingHtml("Year-end market price vs. OE/share valuation"),
     paragraphHtml(
       `Here is ${safeCompany}'s snapshot Treasury-implied value (<code>Owner Earnings / 30 Year Treasury per Share</code>) compared to fiscal year-end price. Open the full multi-year table on <a href="${safeTickerUrl}" style="color:#09090b;text-decoration:underline;">longmuch.com/${safeTicker}</a>.`,
     ),
@@ -583,16 +587,18 @@ function renderReportEmailText(report: TickerReport): string {
     `${companyName} (${ticker})`,
     `Industry: ${sector}, ${subIndustry} (${schemeLabel})`,
     "",
-    "How much is a dollar worth?",
+    `How much is a dollar of ${ticker} worth?`,
     `30-year Treasury (DGS30) as of ${treasuryAsOf}: ${treasuryPct} (${treasuryYears} yrs payback, ${treasuryCents} cents per $1)`,
     `${ticker} owner earnings (latest, ${latestFyLabel}): ${latestYield} (${latestPayback} yrs payback)`,
     `${ticker} owner earnings (conservative, ${consBasis}): ${consYield} (${consPayback} yrs payback, ${consCents} cents per $1, ${consOePerShare}/sh)`,
     `${ticker} owner earnings (avg): ${avgYield} (${avgPayback} yrs payback)`,
     "",
-    `How does ${ticker} stack up?`,
+    report.peers.rows.filter((r) => !r.current).length > 0
+      ? `How does ${ticker} stack up against its top ${report.peers.rows.filter((r) => !r.current).length} peers?`
+      : `How does ${ticker} stack up?`,
     ...peerLines,
     "",
-    "How much and how long?",
+    "Year-end market price vs. OE/share valuation",
     ...historyLines,
     "",
     "Value is what I get",

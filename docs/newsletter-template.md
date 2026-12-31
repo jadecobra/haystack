@@ -32,7 +32,7 @@ Write two or three sentences in plain words. Name what the company sells, who pa
 
 ---
 
-### How much is a dollar worth?
+### How much is a dollar of `{{TICKER}}` worth?
 
 I use the 30-year U.S. Treasury bond as my "risk-free" baseline. Then I compare `{{COMPANY_NAME}}`'s owner earnings yield against it, using the conservative figure (the lower of the latest fiscal year and the 5-year average).
 
@@ -52,7 +52,7 @@ Does this give me a clear choice of where to invest **$1** between `{{COMPANY_NA
 
 ---
 
-### How does `{{TICKER}}` stack up?
+### How does `{{TICKER}}` stack up against its top `{{PEER_COUNT}}` peers?
 
 Here is how `{{COMPANY_NAME}}` compares to its peers in `{{SUB_INDUSTRY}}`, using the same conservative basis:
 
@@ -67,7 +67,7 @@ Add one or two sentences comparing `{{TICKER}}` to the peer group. Tie the obser
 
 ---
 
-### How much and how long?
+### Year-end market price vs. OE/share valuation
 
 One year can mislead me. Here is `{{COMPANY_NAME}}`'s **Treasury-implied value** (`Owner Earnings / 30 Year Treasury per Share`) from `{{FY_START}}` to `{{FY_END}}` 10-K filings, compared to each fiscal year-end closing price.
 
