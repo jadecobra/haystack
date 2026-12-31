@@ -1,9 +1,20 @@
 import { timingSafeEqual } from "node:crypto";
-import { parseSectorSnapshot, type SectorRow } from "./sectorTable.ts";
+import type { Analysis, MetricRow } from "./analysis.ts";
 import {
+  groupForTicker,
+  parseSectorSnapshot,
+  type SectorRow,
+} from "./sectorTable.ts";
+import {
+  buildTickerReport,
+  type TickerReport,
+  type TickerReportPeerRow,
+} from "./tickerReport.ts";
+import {
+  WELCOME_DEBT_NOTE,
   WELCOME_EMAIL_FROM,
+  WELCOME_EMAIL_SITE_ORIGIN,
   pickTopNoDebtRow,
-  renderPickEmail,
   type WelcomeEmailContent,
 } from "./welcomeEmail.ts";
 
@@ -15,6 +26,13 @@ export const RESEND_UNSUBSCRIBE_URL = "{{{RESEND_UNSUBSCRIBE_URL}}}";
 export const WEEKLY_TIMEOUT_MS = 10_000;
 
 const MAX_BROADCAST_LIST_PAGES = 10;
+
+export type WeeklySnapshotMeta = {
+  priceAsOf?: string | null;
+  treasuryPct?: number | null;
+  treasuryAsOf?: string | null;
+  peers?: SectorRow[];
+};
 
 export type WeeklyBroadcastDeps = {
   env?: Record<string, string | undefined>;
@@ -59,16 +77,544 @@ export function buildWeeklyBroadcastName(date: Date, isTest: boolean): string {
   return isTest ? `${base}-test-${date.getTime()}` : base;
 }
 
-export function buildWeeklyEmail(row: SectorRow): WelcomeEmailContent {
-  return renderPickEmail(row, {
-    title: WEEKLY_EMAIL_SUBJECT,
-    heading: WEEKLY_EMAIL_HEADING,
-    leadHtml:
-      "Here is this week&#39;s top S&amp;P 500 owner-earnings yield company with no debt.",
-    leadText: "This week's top no-debt OE yield:",
-    footerHtml: `LongMuch sends one email a week. <a href="${RESEND_UNSUBSCRIBE_URL}" style="color:#52525b;text-decoration:underline;">Unsubscribe</a>`,
-    footerText: `LongMuch sends one email a week.\nUnsubscribe: ${RESEND_UNSUBSCRIBE_URL}`,
-  });
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function normalizeText(value: string | null | undefined): string | null {
+  const trimmed = value?.replaceAll("\u00a0", " ").trim();
+  return trimmed ? trimmed : null;
+}
+
+function formatMoney(value: number | null | undefined): string {
+  const num = finiteOrNull(value);
+  return num === null ? "—" : `$${num.toFixed(2)}`;
+}
+
+function formatYieldPct(value: number | null | undefined): string {
+  const num = finiteOrNull(value);
+  return num === null ? "—" : `${(num * 100).toFixed(2)}%`;
+}
+
+function formatRatePct(value: number | null | undefined): string {
+  const num = finiteOrNull(value);
+  return num === null ? "—" : `${num.toFixed(2)}%`;
+}
+
+function formatYears(value: number | null | undefined): string {
+  const num = finiteOrNull(value);
+  return num === null ? "—" : num.toFixed(1);
+}
+
+function formatCents(value: number | null | undefined): string {
+  const num = finiteOrNull(value);
+  return num === null ? "—" : num.toFixed(1);
+}
+
+function formatDebtCell(row: TickerReportPeerRow): string {
+  if (row.debtState === "zero") {
+    return "0 (no debt)";
+  }
+  if (row.debtState === "positive" && row.debtToEquity !== null) {
+    return row.debtToEquity.toFixed(2);
+  }
+  return "—";
+}
+
+function buildAnalysisFromSectorRow(
+  row: SectorRow,
+  snapshotMeta?: WeeklySnapshotMeta,
+): Analysis {
+  const ticker = row.ticker.toUpperCase();
+  const price = finiteOrNull(row.price);
+  const priceAsOf =
+    normalizeText(snapshotMeta?.priceAsOf) ?? normalizeText(row.price_as_of);
+  const treasuryPct = finiteOrNull(snapshotMeta?.treasuryPct);
+  const treasuryAsOf = normalizeText(snapshotMeta?.treasuryAsOf) ?? priceAsOf;
+  const treasuryYears =
+    treasuryPct !== null && treasuryPct > 0 ? 100 / treasuryPct : null;
+
+  const oePerShareRaw = finiteOrNull(row.oe_per_share);
+  const oePerShareLatest =
+    row.oe_yield_latest != null && price !== null
+      ? row.oe_yield_latest * price
+      : oePerShareRaw;
+  const oePerShareAvg =
+    row.oe_yield != null && price !== null
+      ? row.oe_yield * price
+      : oePerShareRaw;
+
+  const yearsAtLatest =
+    row.oe_yield_latest != null && row.oe_yield_latest > 0
+      ? 1 / row.oe_yield_latest
+      : oePerShareLatest !== null && oePerShareLatest > 0 && price !== null
+        ? price / oePerShareLatest
+        : finiteOrNull(row.payback_years);
+  const yearsAtAvg =
+    row.oe_yield != null && row.oe_yield > 0
+      ? 1 / row.oe_yield
+      : finiteOrNull(row.payback_years);
+  const yearsConservative =
+    finiteOrNull(row.payback_cons) ?? finiteOrNull(row.payback_years);
+  const avgYears = finiteOrNull(row.years);
+  const conservativeBasis =
+    normalizeText(row.oe_yield_basis) ??
+    normalizeText(row.payback_basis) ??
+    (avgYears !== null && avgYears > 0 ? `${avgYears}y avg` : null);
+  const paysBack =
+    (oePerShareLatest !== null && oePerShareLatest > 0) ||
+    (oePerShareAvg !== null && oePerShareAvg > 0);
+
+  const fy = finiteOrNull(row.fy);
+  const yearKey = fy !== null ? String(fy) : null;
+  const metricRows: MetricRow[] = [];
+  if (yearKey) {
+    const oeForYear = oePerShareLatest ?? oePerShareAvg;
+    if (oeForYear !== null) {
+      metricRows.push({
+        metric: "Owner Earnings per Share",
+        values: { [yearKey]: formatMoney(oeForYear) },
+        raw: { [yearKey]: oeForYear },
+      });
+    }
+    if (treasuryPct !== null) {
+      metricRows.push({
+        metric: "30 Year Treasury (DGS30)",
+        values: { [yearKey]: formatRatePct(treasuryPct) },
+        raw: { [yearKey]: treasuryPct },
+      });
+    }
+    if (oeForYear !== null && treasuryPct !== null && treasuryPct > 0) {
+      const implied = oeForYear / (treasuryPct / 100);
+      metricRows.push({
+        metric: "Owner Earnings / 30 Year Treasury per Share",
+        values: { [yearKey]: formatMoney(implied) },
+        raw: { [yearKey]: implied },
+      });
+    }
+  }
+
+  const sector = normalizeText(row.sector);
+  const subIndustry = normalizeText(row.sub_industry);
+  const peerCandidates = snapshotMeta?.peers ?? [];
+  const otherPeers = peerCandidates
+    .filter((candidate) => candidate.ticker.toUpperCase() !== ticker)
+    .map((candidate) => ({ ...candidate, current: false }));
+  const currentPeerRow: SectorRow = { ...row, ticker, current: true };
+  const allPeerRows = [currentPeerRow, ...otherPeers];
+
+  return {
+    ticker,
+    company_name: normalizeText(row.name),
+    years: yearKey ? [yearKey] : [],
+    rows: metricRows,
+    treasury_dgs30_pct: treasuryPct,
+    treasury_dgs30_as_of: treasuryAsOf,
+    previous_close: price,
+    previous_close_as_of: priceAsOf,
+    oe_basis_note: normalizeText(row.oe_basis_note),
+    payback:
+      price !== null
+        ? {
+            price,
+            oe_per_share_latest: oePerShareLatest,
+            oe_per_share_5y_avg: oePerShareAvg,
+            years_at_latest: yearsAtLatest,
+            years_at_5y_avg: yearsAtAvg,
+            years_conservative: yearsConservative,
+            conservative_basis: conservativeBasis,
+            oe_avg_years: avgYears,
+            treasury_years: treasuryYears,
+            pays_back: paysBack,
+          }
+        : null,
+    classification:
+      sector || subIndustry
+        ? {
+            scheme: "gics",
+            sector,
+            industry: subIndustry,
+            sic: finiteOrNull(row.sic),
+            sic_description: null,
+            link: null,
+          }
+        : null,
+    peers: {
+      basis: "gics",
+      group: sector ?? "",
+      sub_industry: subIndustry ?? sector ?? "",
+      fallback: false,
+      total: allPeerRows.length,
+      peers: allPeerRows.map((item) => ({
+        ticker: item.ticker.toUpperCase(),
+        name: normalizeText(item.name),
+      })),
+      rows: allPeerRows,
+    },
+  };
+}
+
+function sectionHeadingHtml(text: string): string {
+  return `<h2 style="margin:24px 0 8px 0;font-size:17px;line-height:1.3;font-weight:700;color:#09090b;border-top:1px solid #e4e4e7;padding-top:18px;">${escapeHtml(text)}</h2>`;
+}
+
+function paragraphHtml(text: string, margin = "0 0 10px 0"): string {
+  return `<p style="margin:${margin};font-size:14px;line-height:1.55;color:#27272a;">${text}</p>`;
+}
+
+function tableCellHtml(
+  content: string,
+  options: { align?: "left" | "right"; bold?: boolean; muted?: boolean } = {},
+): string {
+  const align = options.align ?? "left";
+  const weight = options.bold ? "700" : "400";
+  const color = options.muted ? "#52525b" : "#09090b";
+  return `<td style="padding:8px 8px;border-bottom:1px solid #e4e4e7;text-align:${align};font-size:12px;line-height:1.35;font-weight:${weight};color:${color};font-variant-numeric:tabular-nums;">${content}</td>`;
+}
+
+function tableHeaderHtml(label: string, align: "left" | "right" = "left"): string {
+  return `<th style="padding:8px 8px;border-bottom:1px solid #d4d4d8;text-align:${align};font-size:11px;line-height:1.3;font-weight:600;color:#52525b;background-color:#fafafa;">${escapeHtml(label)}</th>`;
+}
+
+function renderReportEmailHtml(report: TickerReport): string {
+  const ticker = report.price.ticker;
+  const companyName = report.price.companyName ?? ticker;
+  const price = formatMoney(report.price.price);
+  const priceAsOf = report.price.priceAsOf ?? "—";
+  const treasuryAsOf = report.dollar.treasuryAsOf ?? priceAsOf;
+  const treasuryPct = formatRatePct(report.dollar.treasuryPct);
+  const treasuryYears = formatYears(report.dollar.treasuryYears);
+  const latestYield = formatYieldPct(report.dollar.latestYield);
+  const latestPayback = formatYears(report.dollar.latestPaybackYears);
+  const avgYield = formatYieldPct(report.dollar.avgYield);
+  const avgPayback = formatYears(report.dollar.avgPaybackYears);
+  const consYield = formatYieldPct(report.dollar.conservativeYield);
+  const consPayback = formatYears(report.dollar.conservativePaybackYears);
+  const consBasis = report.dollar.conservativeBasis ?? "conservative";
+  const consCents = formatCents(report.dollar.conservativeCentsPerDollar);
+  const consOePerShare = formatMoney(report.dollar.conservativeOePerShare);
+  const treasuryCents = formatCents(report.dollar.treasuryCentsPerDollar);
+  const latestFyLabel = report.dollar.latestFiscalYear
+    ? `FY${report.dollar.latestFiscalYear} 10-K`
+    : "Latest 10-K";
+
+  const safeTicker = escapeHtml(ticker);
+  const safeCompany = escapeHtml(companyName);
+  const safePrice = escapeHtml(price);
+  const safePriceAsOf = escapeHtml(priceAsOf);
+  const safeTreasuryAsOf = escapeHtml(treasuryAsOf);
+  const safeConsBasis = escapeHtml(consBasis);
+  const tickerUrl = `${WELCOME_EMAIL_SITE_ORIGIN}/${encodeURIComponent(ticker)}`;
+  const safeTickerUrl = escapeHtml(tickerUrl);
+
+  const sector = report.business.classification?.sector ?? null;
+  const subIndustry = report.business.classification?.industry ?? null;
+  const schemeLabel = report.business.classification?.schemeLabel ?? "GICS";
+  const sectorHtml =
+    sector && report.business.sectorSlug
+      ? `<a href="${escapeHtml(`${WELCOME_EMAIL_SITE_ORIGIN}/sector/${report.business.sectorSlug}`)}" style="color:#09090b;text-decoration:underline;">${escapeHtml(sector)}</a>`
+      : escapeHtml(sector ?? "—");
+  const industryLine = [
+    sectorHtml,
+    subIndustry ? escapeHtml(subIndustry) : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const spreadLine =
+    report.dollar.spreadCentsPerDollar !== null
+      ? `At ${safePrice}, I accept <strong>${escapeHtml(Math.abs(report.dollar.spreadCentsPerDollar).toFixed(1))} cents ${report.dollar.spreadCentsPerDollar >= 0 ? "more" : "less"}</strong> cash per dollar each year than the 30-year Treasury pays.`
+      : `Treasury yield data is omitted from the daily snapshot; check the full comparison on <a href="${safeTickerUrl}" style="color:#09090b;text-decoration:underline;">longmuch.com/${safeTicker}</a>.`;
+
+  const peerRowsHtml = report.peers.rows
+    .map((peer) => {
+      const bold = peer.current;
+      return [
+        "<tr>",
+        tableCellHtml(escapeHtml(peer.ticker), { bold }),
+        tableCellHtml(escapeHtml(peer.name ?? "—"), { bold }),
+        tableCellHtml(escapeHtml(formatMoney(peer.price)), {
+          align: "right",
+          bold,
+        }),
+        tableCellHtml(escapeHtml(formatYieldPct(peer.oeYieldCons)), {
+          align: "right",
+          bold,
+        }),
+        tableCellHtml(escapeHtml(peer.oeYieldBasis ?? "—"), { bold }),
+        tableCellHtml(escapeHtml(formatYears(peer.paybackCons)), {
+          align: "right",
+          bold,
+        }),
+        tableCellHtml(escapeHtml(formatDebtCell(peer)), {
+          align: "right",
+          bold,
+        }),
+        "</tr>",
+      ].join("");
+    })
+    .join("");
+
+  const historyRowsHtml =
+    report.history.rows.length > 0
+      ? report.history.rows
+          .map((item) =>
+            [
+              "<tr>",
+              tableCellHtml(escapeHtml(item.year)),
+              tableCellHtml(
+                escapeHtml(item.oePerShareDisplay ?? formatMoney(item.oePerShare)),
+                { align: "right" },
+              ),
+              tableCellHtml(
+                escapeHtml(item.treasuryDisplay ?? formatRatePct(item.treasuryPct)),
+                { align: "right" },
+              ),
+              tableCellHtml(
+                escapeHtml(
+                  item.impliedValueDisplay ?? formatMoney(item.impliedValuePerShare),
+                ),
+                { align: "right" },
+              ),
+              tableCellHtml(escapeHtml(formatMoney(item.fiscalYearEndPrice)), {
+                align: "right",
+              }),
+              tableCellHtml(
+                item.pctDiff !== null
+                  ? escapeHtml(`${(item.pctDiff * 100).toFixed(1)}%`)
+                  : "—",
+                { align: "right" },
+              ),
+              "</tr>",
+            ].join(""),
+          )
+          .join("")
+      : `<tr><td colspan="6" style="padding:10px 8px;border-bottom:1px solid #e4e4e7;font-size:12px;color:#52525b;">Multi-year 10-K history is available on ${safeTickerUrl}.</td></tr>`;
+
+  const debtSummary =
+    report.peers.rows.find((r) => r.current)?.debtState === "zero"
+      ? "zero reported debt"
+      : "reported balance-sheet debt";
+  const basisNote = report.value.oeBasisNote
+    ? ` Basis note: ${escapeHtml(report.value.oeBasisNote)}.`
+    : "";
+  const preheader = `"Price is what you pay, value is what you get." Here is what $1 of ${companyName} actually earns.`;
+
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    `<title>${escapeHtml(WEEKLY_EMAIL_SUBJECT)}</title>`,
+    "</head>",
+    '<body style="margin:0;padding:0;background-color:#f4f4f5;color:#09090b;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">',
+    `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>`,
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background-color:#f4f4f5;">',
+    "<tr>",
+    '<td align="center" style="padding:24px 12px;">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:10px;border-collapse:separate;">',
+    "<tr>",
+    '<td style="padding:24px 24px 20px 24px;">',
+    '<p style="margin:0 0 8px 0;font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">LongMuch</p>',
+    `<h1 style="margin:0 0 6px 0;font-size:22px;line-height:1.25;font-weight:700;color:#09090b;">${escapeHtml(WEEKLY_EMAIL_HEADING)}</h1>`,
+    paragraphHtml(
+      `<strong>${safeTicker}</strong> &middot; ${safeCompany} &middot; Snapshot as of ${safePriceAsOf}`,
+      "0 0 4px 0",
+    ),
+    sectionHeadingHtml("Price is what I pay"),
+    paragraphHtml(
+      `Today, a share of ${safeCompany} costs <strong>${safePrice}</strong> (as of ${safePriceAsOf}). To judge that price, I look at <strong>owner earnings yield</strong>: how much cash the business earns for each dollar I hand over, and how long it takes to pay back.`,
+    ),
+    sectionHeadingHtml("What am I actually buying?"),
+    paragraphHtml(`<strong>${safeCompany} (${safeTicker})</strong>`, "0 0 4px 0"),
+    paragraphHtml(
+      `<strong>Industry:</strong> ${industryLine} (${escapeHtml(schemeLabel)})`,
+    ),
+    sectionHeadingHtml("How much is a dollar worth?"),
+    paragraphHtml(
+      `I compare ${safeCompany}'s owner earnings yield to the 30-year U.S. Treasury bond (<code>DGS30</code>) as of ${safeTreasuryAsOf}.`,
+    ),
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #e4e4e7;margin:10px 0 12px 0;">',
+    "<tr>",
+    tableHeaderHtml("Measure", "left"),
+    tableHeaderHtml("Annual yield", "right"),
+    tableHeaderHtml("Payback (yrs)", "right"),
+    tableHeaderHtml("Basis", "left"),
+    "</tr>",
+    "<tr>",
+    tableCellHtml("30-year Treasury (DGS30)"),
+    tableCellHtml(escapeHtml(treasuryPct), { align: "right" }),
+    tableCellHtml(escapeHtml(treasuryYears), { align: "right" }),
+    tableCellHtml(`As of ${safeTreasuryAsOf}`),
+    "</tr>",
+    "<tr>",
+    tableCellHtml(`${safeTicker} owner earnings (latest)`),
+    tableCellHtml(escapeHtml(latestYield), { align: "right" }),
+    tableCellHtml(escapeHtml(latestPayback), { align: "right" }),
+    tableCellHtml(escapeHtml(latestFyLabel)),
+    "</tr>",
+    "<tr>",
+    tableCellHtml(`${safeTicker} owner earnings (conservative)`),
+    tableCellHtml(escapeHtml(consYield), { align: "right", bold: true }),
+    tableCellHtml(escapeHtml(consPayback), { align: "right", bold: true }),
+    tableCellHtml(safeConsBasis, { bold: true }),
+    "</tr>",
+    "<tr>",
+    tableCellHtml(`${safeTicker} owner earnings (avg)`),
+    tableCellHtml(escapeHtml(avgYield), { align: "right" }),
+    tableCellHtml(escapeHtml(avgPayback), { align: "right" }),
+    tableCellHtml("Up to 5 fiscal years"),
+    "</tr>",
+    "</table>",
+    paragraphHtml(
+      `<strong>In the 30-year Treasury:</strong> $1 pays <strong>${escapeHtml(treasuryCents)} cents</strong> a year (as of ${safeTreasuryAsOf}).<br><strong>In ${safeCompany} at ${safePrice}:</strong> $1 buys <strong>${escapeHtml(consCents)} cents</strong> of owner earnings a year on the ${safeConsBasis} basis (about <strong>${escapeHtml(consOePerShare)}</strong> per share), or a <strong>${escapeHtml(consPayback)}-year</strong> payback at a flat pace.<br><strong>The gap:</strong> ${spreadLine}`,
+    ),
+    sectionHeadingHtml(`How does ${ticker} stack up?`),
+    paragraphHtml(
+      `Comparison in ${escapeHtml(report.peers.subIndustry ?? sector ?? "the snapshot")}, using conservative owner earnings yield:`,
+    ),
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #e4e4e7;margin:10px 0 12px 0;">',
+    "<tr>",
+    tableHeaderHtml("Ticker", "left"),
+    tableHeaderHtml("Company", "left"),
+    tableHeaderHtml("Price", "right"),
+    tableHeaderHtml("OE yield", "right"),
+    tableHeaderHtml("Basis", "left"),
+    tableHeaderHtml("Payback", "right"),
+    tableHeaderHtml("D/E", "right"),
+    "</tr>",
+    peerRowsHtml,
+    "</table>",
+    sectionHeadingHtml("How much and how long?"),
+    paragraphHtml(
+      `Here is ${safeCompany}'s snapshot Treasury-implied value (<code>Owner Earnings / 30 Year Treasury per Share</code>) compared to fiscal year-end price. Open the full multi-year table on <a href="${safeTickerUrl}" style="color:#09090b;text-decoration:underline;">longmuch.com/${safeTicker}</a>.`,
+    ),
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;border:1px solid #e4e4e7;margin:10px 0 12px 0;">',
+    "<tr>",
+    tableHeaderHtml("FY", "left"),
+    tableHeaderHtml("OE / share", "right"),
+    tableHeaderHtml("DGS30", "right"),
+    tableHeaderHtml("Implied value", "right"),
+    tableHeaderHtml("FY-end price", "right"),
+    tableHeaderHtml("Diff", "right"),
+    "</tr>",
+    historyRowsHtml,
+    "</table>",
+    sectionHeadingHtml("Value is what I get"),
+    paragraphHtml(
+      `<strong>What I pay today:</strong> ${safePrice} buys <strong>${escapeHtml(consCents)} cents</strong> of annual owner earnings per dollar (${safeConsBasis}), a <strong>${escapeHtml(consPayback)}-year</strong> wait at a flat pace.<br><strong>Balance sheet:</strong> ${safeTicker} qualifies with ${escapeHtml(debtSummary)}.${basisNote}<br><strong>One line to carry away:</strong> At ${safePrice}, I am checking whether ${safeTicker}'s cash earnings per share hold up over time.`,
+    ),
+    `<p style="margin:18px 0 12px 0;"><a href="${safeTickerUrl}" style="display:inline-block;padding:11px 18px;background-color:#09090b;color:#fafafa;text-decoration:none;font-size:14px;font-weight:600;border-radius:6px;">Check the full numbers: longmuch.com/${safeTicker}</a></p>`,
+    `<p style="margin:0;font-size:12px;line-height:1.5;color:#52525b;">Selection rule: ${escapeHtml(WELCOME_DEBT_NOTE)}</p>`,
+    "</td>",
+    "</tr>",
+    "<tr>",
+    '<td style="padding:16px 24px 22px 24px;border-top:1px solid #e4e4e7;">',
+    `<p style="margin:0;font-size:12px;line-height:1.5;color:#52525b;">LongMuch sends one email a week. <a href="${RESEND_UNSUBSCRIBE_URL}" style="color:#52525b;text-decoration:underline;">Unsubscribe</a></p>`,
+    "</td>",
+    "</tr>",
+    "</table>",
+    "</td>",
+    "</tr>",
+    "</table>",
+    "</body>",
+    "</html>",
+  ].join("");
+}
+
+function renderReportEmailText(report: TickerReport): string {
+  const ticker = report.price.ticker;
+  const companyName = report.price.companyName ?? ticker;
+  const price = formatMoney(report.price.price);
+  const priceAsOf = report.price.priceAsOf ?? "—";
+  const treasuryAsOf = report.dollar.treasuryAsOf ?? priceAsOf;
+  const treasuryPct = formatRatePct(report.dollar.treasuryPct);
+  const treasuryYears = formatYears(report.dollar.treasuryYears);
+  const latestYield = formatYieldPct(report.dollar.latestYield);
+  const latestPayback = formatYears(report.dollar.latestPaybackYears);
+  const avgYield = formatYieldPct(report.dollar.avgYield);
+  const avgPayback = formatYears(report.dollar.avgPaybackYears);
+  const consYield = formatYieldPct(report.dollar.conservativeYield);
+  const consPayback = formatYears(report.dollar.conservativePaybackYears);
+  const consBasis = report.dollar.conservativeBasis ?? "conservative";
+  const consCents = formatCents(report.dollar.conservativeCentsPerDollar);
+  const consOePerShare = formatMoney(report.dollar.conservativeOePerShare);
+  const treasuryCents = formatCents(report.dollar.treasuryCentsPerDollar);
+  const tickerUrl = report.value.url;
+  const sector = report.business.classification?.sector ?? "—";
+  const subIndustry = report.business.classification?.industry ?? "—";
+  const schemeLabel = report.business.classification?.schemeLabel ?? "GICS";
+  const latestFyLabel = report.dollar.latestFiscalYear
+    ? `FY${report.dollar.latestFiscalYear} 10-K`
+    : "Latest 10-K";
+
+  const peerLines = report.peers.rows.map(
+    (peer) =>
+      `- ${peer.ticker} (${peer.name ?? "—"}): ${formatMoney(peer.price)} | OE yield ${formatYieldPct(peer.oeYieldCons)} (${peer.oeYieldBasis ?? "—"}) | Payback ${formatYears(peer.paybackCons)} yrs | D/E ${formatDebtCell(peer)}`,
+  );
+
+  const historyLines =
+    report.history.rows.length > 0
+      ? report.history.rows.map(
+          (item) =>
+            `- FY${item.year}: OE/sh ${item.oePerShareDisplay ?? formatMoney(item.oePerShare)} | DGS30 ${item.treasuryDisplay ?? formatRatePct(item.treasuryPct)} | Implied ${item.impliedValueDisplay ?? formatMoney(item.impliedValuePerShare)}`,
+        )
+      : [`- Multi-year 10-K history is available at ${tickerUrl}.`];
+
+  return [
+    WEEKLY_EMAIL_HEADING,
+    `${ticker} - ${companyName} (snapshot as of ${priceAsOf})`,
+    "",
+    "Price is what I pay",
+    `Today, a share of ${companyName} costs ${price} (as of ${priceAsOf}).`,
+    "Owner earnings yield turns a stock price back into an annual cash return per dollar.",
+    "",
+    "What am I actually buying?",
+    `${companyName} (${ticker})`,
+    `Industry: ${sector}, ${subIndustry} (${schemeLabel})`,
+    "",
+    "How much is a dollar worth?",
+    `30-year Treasury (DGS30) as of ${treasuryAsOf}: ${treasuryPct} (${treasuryYears} yrs payback, ${treasuryCents} cents per $1)`,
+    `${ticker} owner earnings (latest, ${latestFyLabel}): ${latestYield} (${latestPayback} yrs payback)`,
+    `${ticker} owner earnings (conservative, ${consBasis}): ${consYield} (${consPayback} yrs payback, ${consCents} cents per $1, ${consOePerShare}/sh)`,
+    `${ticker} owner earnings (avg): ${avgYield} (${avgPayback} yrs payback)`,
+    "",
+    `How does ${ticker} stack up?`,
+    ...peerLines,
+    "",
+    "How much and how long?",
+    ...historyLines,
+    "",
+    "Value is what I get",
+    `At ${price}, $1 buys ${consCents} cents of annual owner earnings (${consBasis}), or a ${consPayback}-year payback at a flat pace.`,
+    `Check the full numbers: ${tickerUrl}`,
+    "",
+    WELCOME_DEBT_NOTE,
+    "LongMuch sends one email a week.",
+    `Unsubscribe: ${RESEND_UNSUBSCRIBE_URL}`,
+  ].join("\n");
+}
+
+export function buildWeeklyEmail(
+  row: SectorRow,
+  snapshotMeta?: WeeklySnapshotMeta,
+): WelcomeEmailContent {
+  const analysis = buildAnalysisFromSectorRow(row, snapshotMeta);
+  const report = buildTickerReport(analysis);
+  return {
+    html: renderReportEmailHtml(report),
+    text: renderReportEmailText(report),
+  };
 }
 
 function isAuthorized(authHeader: string, cronSecret: string): boolean {
@@ -355,7 +901,14 @@ export async function handleWeeklyBroadcastRequest(
     );
   }
 
-  const email = buildWeeklyEmail(pick);
+  const peerGroup = snap
+    ? groupForTicker(snap.rows, pick.ticker, pick.sub_industry, pick.sector)
+    : null;
+  const email = buildWeeklyEmail(pick, {
+    priceAsOf: snapshotPriceAsOf || null,
+    treasuryAsOf: snapshotPriceAsOf || null,
+    peers: peerGroup?.rows ?? [],
+  });
   const createResult = await createBroadcast(
     { name: broadcastName, segmentId, email },
     apiKey,
