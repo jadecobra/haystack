@@ -516,8 +516,12 @@ async function waitForMetrics(page, timeoutMs, bag) {
     const headings = await page.locator('[data-testid="company-heading"]').allTextContents().catch(() => []);
     const sources = await page.locator('[data-testid="sec-source-link"]').allTextContents().catch(() => []);
     const hasReadySource = sources.some((text) => /source\s*:/i.test(text));
-    const readyHeading = headings.map((text) => text.trim()).find((text) => /source\s*:/i.test(text))
-      || (hasReadySource ? headings.map((text) => text.trim()).find(Boolean) : '');
+    const trimmedHeadings = headings.map((text) => text.trim()).filter(Boolean);
+    const readyHeading =
+      trimmedHeadings.find((text) => /source\s*:/i.test(text)) ||
+      (hasReadySource
+        ? trimmedHeadings.find((text) => !/\bFinancial Metrics\b/.test(text)) || ''
+        : '');
     if (readyHeading) {
       heading = readyHeading;
       break;
