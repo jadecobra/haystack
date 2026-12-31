@@ -194,10 +194,22 @@ describe("frontend eslint boundaries (#168)", () => {
     }
   });
 
-  it("does not enforce raw color rule on unmigrated pages or ticker-report", async () => {
+  it("includes TickerReport and /[ticker] in raw-palette enforcement (#492)", () => {
     for (const relPath of [
-      "app/[ticker]/page.tsx",
       "app/components/ticker-report.tsx",
+      "app/[ticker]/page.tsx",
+    ]) {
+      assert.ok(
+        MIGRATED_PRIMITIVE_FILES.includes(relPath),
+        `${relPath} must be covered by MIGRATED_PRIMITIVE_FILES`,
+      );
+    }
+  });
+
+  it("does not enforce raw color rule on unmigrated pages or OG image", async () => {
+    for (const relPath of [
+      "app/[ticker]/opengraph-image.tsx",
+      "app/layout.tsx",
     ]) {
       const messages = await lintSnippet(
         relPath,

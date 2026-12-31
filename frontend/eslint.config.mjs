@@ -444,6 +444,8 @@ export const MIGRATED_PRIMITIVE_FILES = [
   "app/sector-table.tsx",
   "app/backtest/page.tsx",
   "app/backtest/backtest-view.tsx",
+  "app/components/ticker-report.tsx",
+  "app/[ticker]/page.tsx",
 ];
 
 const RAW_TAILWIND_PALETTE_RE =

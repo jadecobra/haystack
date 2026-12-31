@@ -1,4 +1,13 @@
-import Link from "next/link";
+import {
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TextLink,
+} from ".";
 import {
   peersSnapshotNote,
   type TickerReport as TickerReportModel,
@@ -83,427 +92,519 @@ export function TickerReport({ report }: TickerReportProps) {
 
   return (
     <div
-      className="mb-6 space-y-5 text-left text-sm text-zinc-300"
+      className="mb-6 space-y-4 md:space-y-6 text-left text-role-body text-body"
       data-testid="ticker-report"
     >
-      <section
-        className="rounded-card border border-edge p-4"
-        data-testid="report-section-price"
-      >
-        <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          Price is what I pay
-        </h3>
-        {price.price !== null && dollar.conservativeYield !== null ? (
-          <p className="mb-2">
-            A share of <span className="text-zinc-100">{price.ticker}</span>{" "}
-            earns{" "}
-            <span className="font-semibold text-zinc-100">
-              {formatPct(dollar.conservativeYield)}
-            </span>{" "}
-            of its price in conservative owner earnings
-            {dollar.conservativeBasis
-              ? ` (based on its ${dollar.conservativeBasis})`
-              : ""}{" "}
-            at the last close of{" "}
-            <span className="font-semibold text-zinc-100">
-              {formatUsd(price.price)}
-            </span>
-            .{paybackParts.length > 0 ? ` ${paybackParts.join(" ")}.` : ""}
+      <section data-testid="report-section-price">
+        <Card variant="muted" className="space-y-3">
+          <h3 className="text-role-card text-strong">Price is what I pay</h3>
+          {price.price !== null && dollar.conservativeYield !== null ? (
+            <p>
+              A share of <span className="text-strong">{price.ticker}</span>{" "}
+              earns{" "}
+              <span className="font-semibold text-strong">
+                {formatPct(dollar.conservativeYield)}
+              </span>{" "}
+              of its price in conservative owner earnings
+              {dollar.conservativeBasis
+                ? ` (based on its ${dollar.conservativeBasis})`
+                : ""}{" "}
+              at the last close of{" "}
+              <span className="font-semibold text-strong">
+                {formatUsd(price.price)}
+              </span>
+              .{paybackParts.length > 0 ? ` ${paybackParts.join(" ")}.` : ""}
+            </p>
+          ) : price.price !== null ? (
+            <p>
+              A share of <span className="text-strong">{displayName}</span>{" "}
+              costs{" "}
+              <span className="font-semibold text-strong">
+                {formatUsd(price.price)}
+              </span>
+              {price.priceAsOf ? ` as of ${price.priceAsOf}` : ""}.
+            </p>
+          ) : (
+            <p className="text-muted">
+              Current share price is unavailable for {displayName}.
+            </p>
+          )}
+          <p className="text-role-caption text-muted">
+            Owner earnings yield turns a stock price back into an annual cash
+            return I can compare to the 30-year U.S. Treasury bond.
           </p>
-        ) : price.price !== null ? (
-          <p className="mb-2">
-            A share of <span className="text-zinc-100">{displayName}</span>{" "}
-            costs{" "}
-            <span className="font-semibold text-zinc-100">
-              {formatUsd(price.price)}
-            </span>
-            {price.priceAsOf ? ` as of ${price.priceAsOf}` : ""}.
-          </p>
-        ) : (
-          <p className="mb-2 text-zinc-400">
-            Current share price is unavailable for {displayName}.
-          </p>
-        )}
-        <p className="text-zinc-400">
-          Owner earnings yield turns a stock price back into an annual cash
-          return I can compare to the 30-year U.S. Treasury bond.
-        </p>
+        </Card>
       </section>
 
       {business.blurb || (showSectorLink && business.sectorSlug) ? (
-        <section
-          className="rounded-card border border-edge p-4"
-          data-testid="report-section-business"
-        >
-          <h3 className="text-base font-semibold text-zinc-100 mb-2">
-            What am I actually buying?
-          </h3>
-          {business.blurb ? (
-            <p className="text-zinc-300" data-testid="report-business-blurb">
-              {business.blurb}
-            </p>
-          ) : null}
-          {showSectorLink && business.sectorSlug ? (
-            <p className={business.blurb ? "mt-2 text-zinc-400" : "text-zinc-400"}>
-              Sector:{" "}
-              <Link
-                href={`/sector/${business.sectorSlug}`}
-                data-testid="report-sector-link"
-                className="underline underline-offset-4 text-zinc-200 hover:text-white"
-              >
-                {business.classification?.sector}
-              </Link>
-            </p>
-          ) : null}
+        <section data-testid="report-section-business">
+          <Card variant="muted" className="space-y-3">
+            <h3 className="text-role-card text-strong">
+              What am I actually buying?
+            </h3>
+            {business.blurb ? (
+              <p className="text-body" data-testid="report-business-blurb">
+                {business.blurb}
+              </p>
+            ) : null}
+            {showSectorLink && business.sectorSlug ? (
+              <p className="text-role-caption text-muted">
+                Sector:{" "}
+                <TextLink
+                  href={`/sector/${business.sectorSlug}`}
+                  data-testid="report-sector-link"
+                  className="text-body"
+                >
+                  {business.classification?.sector}
+                </TextLink>
+              </p>
+            ) : null}
+          </Card>
         </section>
       ) : null}
 
-      <section
-        className="rounded-card border border-edge p-4"
-        data-testid="report-section-dollar"
-      >
-        <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          How much is a dollar of {price.ticker} worth?
-        </h3>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[26rem] text-sm border-separate border-spacing-0">
-            <thead>
-              <tr className="border-b border-edge text-zinc-400">
-                <th scope="col" className="py-2 pr-3 text-left font-semibold border-b border-edge">
-                  Measure
-                </th>
-                <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+      <section data-testid="report-section-dollar">
+        <Card variant="muted" className="space-y-3">
+          <h3 className="text-role-card text-strong">
+            How much is a dollar of {price.ticker} worth?
+          </h3>
+          <Table className="min-w-[26rem]">
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell scope="col">Measure</TableHeaderCell>
+                <TableHeaderCell scope="col" bordered className="text-right">
                   Annual yield
-                </th>
-                <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                </TableHeaderCell>
+                <TableHeaderCell scope="col" bordered className="text-right">
                   Payback (years)
-                </th>
-                <th scope="col" className="py-2 pl-3 text-left font-semibold border-b border-edge whitespace-nowrap">
+                </TableHeaderCell>
+                <TableHeaderCell scope="col" bordered>
                   Basis
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="py-2 pr-3 border-b border-edge/50">
-                  30-year Treasury yield
-                </td>
-                <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                </TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              <TableRow variant="even">
+                <TableCell>30-year Treasury yield</TableCell>
+                <TableCell
+                  bordered
+                  numeric
+                  className="text-right whitespace-nowrap"
+                >
                   {formatTreasuryPct(dollar.treasuryPct)}
-                </td>
-                <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                </TableCell>
+                <TableCell
+                  bordered
+                  numeric
+                  className="text-right whitespace-nowrap"
+                >
                   {formatYears(dollar.treasuryYears)}
-                </td>
-                <td className="py-2 pl-3 text-zinc-400 border-b border-edge/50 whitespace-nowrap">
+                </TableCell>
+                <TableCell bordered className="text-muted whitespace-nowrap">
                   {dollar.treasuryAsOf ? `As of ${dollar.treasuryAsOf}` : "—"}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 pr-3 border-b border-edge/50">
-                  {price.ticker} owner earnings (latest)
-                </td>
-                <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                </TableCell>
+              </TableRow>
+              <TableRow variant="odd">
+                <TableCell>{price.ticker} owner earnings (latest)</TableCell>
+                <TableCell
+                  bordered
+                  numeric
+                  className="text-right whitespace-nowrap"
+                >
                   {formatPct(dollar.latestYield)}
-                </td>
-                <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                </TableCell>
+                <TableCell
+                  bordered
+                  numeric
+                  className="text-right whitespace-nowrap"
+                >
                   {formatYears(dollar.latestPaybackYears)}
-                </td>
-                <td className="py-2 pl-3 text-zinc-400 border-b border-edge/50 whitespace-nowrap">
+                </TableCell>
+                <TableCell bordered className="text-muted whitespace-nowrap">
                   {dollar.latestFiscalYear
                     ? `${dollar.latestFiscalYear} 10-K`
                     : "—"}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2 pr-3">
+                </TableCell>
+              </TableRow>
+              <TableRow variant="even">
+                <TableCell>
                   {price.ticker} owner earnings ({avgLabel})
-                </td>
-                <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+                </TableCell>
+                <TableCell
+                  bordered
+                  numeric
+                  className="text-right whitespace-nowrap"
+                >
                   {formatPct(dollar.avgYield)}
-                </td>
-                <td className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+                </TableCell>
+                <TableCell
+                  bordered
+                  numeric
+                  className="text-right whitespace-nowrap"
+                >
                   {formatYears(dollar.avgPaybackYears)}
-                </td>
-                <td className="py-2 pl-3 text-zinc-400 whitespace-nowrap">
+                </TableCell>
+                <TableCell bordered className="text-muted whitespace-nowrap">
                   Up to {dollar.avgYears ?? 5} fiscal years
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <ul className="mt-3 space-y-1 text-zinc-300">
-          {dollar.treasuryCentsPerDollar !== null ? (
-            <li>
-              <span className="text-zinc-100">30-year Treasury:</span> $1 pays{" "}
-              {formatCents(dollar.treasuryCentsPerDollar)} a year
-              {dollar.treasuryYears !== null
-                ? ` (${formatYears(dollar.treasuryYears)} years payback)`
-                : ""}
-              .
-            </li>
-          ) : null}
-          {dollar.conservativeCentsPerDollar !== null ? (
-            <li>
-              <span className="text-zinc-100">
-                {displayName} at {formatUsd(price.price)}:
-              </span>{" "}
-              $1 buys {formatCents(dollar.conservativeCentsPerDollar)} of owner
-              earnings a year
-              {dollar.conservativeBasis
-                ? ` (${dollar.conservativeBasis} basis)`
-                : ""}
-              {dollar.conservativeOePerShare !== null
-                ? `, about ${formatUsd(dollar.conservativeOePerShare)} per share`
-                : ""}
-              .
-            </li>
-          ) : null}
-          {dollar.spreadCentsPerDollar !== null ? (
-            <li>
-              <span className="text-zinc-100">The gap:</span>{" "}
-              {formatCents(Math.abs(dollar.spreadCentsPerDollar))}{" "}
-              {dollar.spreadCentsPerDollar >= 0 ? "more" : "less"} cash per
-              dollar each year than the 30-year Treasury.
-            </li>
-          ) : null}
-        </ul>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <ul className="space-y-1 text-role-body text-body">
+            {dollar.treasuryCentsPerDollar !== null ? (
+              <li>
+                <span className="font-medium text-strong">
+                  30-year Treasury:
+                </span>{" "}
+                $1 pays {formatCents(dollar.treasuryCentsPerDollar)} a year
+                {dollar.treasuryYears !== null
+                  ? ` (${formatYears(dollar.treasuryYears)} years payback)`
+                  : ""}
+                .
+              </li>
+            ) : null}
+            {dollar.conservativeCentsPerDollar !== null ? (
+              <li>
+                <span className="font-medium text-strong">
+                  {displayName} at {formatUsd(price.price)}:
+                </span>{" "}
+                $1 buys {formatCents(dollar.conservativeCentsPerDollar)} of
+                owner earnings a year
+                {dollar.conservativeBasis
+                  ? ` (${dollar.conservativeBasis} basis)`
+                  : ""}
+                {dollar.conservativeOePerShare !== null
+                  ? `, about ${formatUsd(dollar.conservativeOePerShare)} per share`
+                  : ""}
+                .
+              </li>
+            ) : null}
+            {dollar.spreadCentsPerDollar !== null ? (
+              <li>
+                <span className="font-medium text-strong">The gap:</span>{" "}
+                {formatCents(Math.abs(dollar.spreadCentsPerDollar))}{" "}
+                {dollar.spreadCentsPerDollar >= 0 ? "more" : "less"} cash per
+                dollar each year than the 30-year Treasury.
+              </li>
+            ) : null}
+          </ul>
+        </Card>
       </section>
 
-      <section
-        className="rounded-card border border-edge p-4"
-        data-testid="report-section-peers"
-      >
-        <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          {peerCount > 0
-            ? `How does ${price.ticker} stack up against its top ${peerCount} peers?`
-            : `How does ${price.ticker} stack up?`}
-        </h3>
-        {peers.subIndustry || peers.group ? (
-          <p className="mb-2 text-zinc-400">
-            Peers in {peers.subIndustry ?? peers.group}
-            {peers.total > peers.rows.length
-              ? ` (showing ${peers.rows.length} of ${peers.total})`
-              : ""}
-            :
-          </p>
-        ) : null}
-        {peersBasisNote ? (
-          <p className="mb-2 text-zinc-400" data-testid="report-peers-basis">
-            {peersBasisNote}
-          </p>
-        ) : null}
-        {peers.rows.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[34rem] text-sm border-separate border-spacing-0">
-              <thead>
-                <tr className="text-zinc-400">
-                  <th scope="col" className="py-2 pr-3 text-left font-semibold border-b border-edge whitespace-nowrap">
-                    Ticker
-                  </th>
-                  <th scope="col" className="py-2 px-3 text-left font-semibold border-b border-edge">
+      <section data-testid="report-section-peers">
+        <Card variant="muted" className="space-y-3">
+          <h3 className="text-role-card text-strong">
+            {peerCount > 0
+              ? `How does ${price.ticker} stack up against its top ${peerCount} peers?`
+              : `How does ${price.ticker} stack up?`}
+          </h3>
+          {peers.subIndustry || peers.group ? (
+            <p className="text-role-caption text-muted">
+              Peers in {peers.subIndustry ?? peers.group}
+              {peers.total > peers.rows.length
+                ? ` (showing ${peers.rows.length} of ${peers.total})`
+                : ""}
+              :
+            </p>
+          ) : null}
+          {peersBasisNote ? (
+            <p
+              className="text-role-caption text-muted"
+              data-testid="report-peers-basis"
+            >
+              {peersBasisNote}
+            </p>
+          ) : null}
+          {peers.rows.length > 0 ? (
+            <Table className="min-w-[34rem]">
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell scope="col">Ticker</TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered>
                     Company
-                  </th>
-                  <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  </TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered className="text-right">
                     Price
-                  </th>
-                  <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  </TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered className="text-right">
                     Owner Earnings yield
-                  </th>
-                  <th scope="col" className="py-2 px-3 text-left font-semibold border-b border-edge whitespace-nowrap">
+                  </TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered>
                     Basis
-                  </th>
-                  <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  </TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered className="text-right">
                     Payback (years)
-                  </th>
-                  <th scope="col" className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                  </TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered className="text-right">
                     Debt/Equity
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {peers.rows.map((row) => (
-                  <tr
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {peers.rows.map((row, index) => (
+                  <TableRow
                     key={`${row.ticker}-${row.current ? "current" : "peer"}`}
+                    variant={
+                      row.current
+                        ? "default"
+                        : index % 2 === 0
+                          ? "even"
+                          : "odd"
+                    }
+                    aria-current={row.current ? "true" : undefined}
                     className={
-                      row.current ? "bg-zinc-800/70 font-semibold" : undefined
+                      row.current ? "bg-surface-hover font-semibold" : undefined
                     }
                   >
-                    <td className="py-2 pr-3 border-b border-edge/50 whitespace-nowrap">
-                      <Link
+                    <TableCell className="whitespace-nowrap">
+                      <TextLink
                         href={`/${row.ticker}`}
-                        className="underline underline-offset-4 text-zinc-200 hover:text-white"
+                        className={
+                          row.current
+                            ? "font-semibold text-strong"
+                            : "text-body"
+                        }
                       >
                         {row.ticker}
-                      </Link>
-                    </td>
-                    <td className="py-2 px-3 border-b border-edge/50 max-w-[14rem] truncate">
+                      </TextLink>
+                    </TableCell>
+                    <TableCell bordered className="max-w-56 truncate">
                       {row.name ?? "—"}
-                    </td>
-                    <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell
+                      bordered
+                      numeric
+                      className="text-right whitespace-nowrap"
+                    >
                       {formatUsd(row.price)}
-                    </td>
-                    <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell
+                      bordered
+                      numeric
+                      className="text-right whitespace-nowrap"
+                    >
                       {formatPct(row.oeYieldCons)}
-                    </td>
-                    <td className="py-2 px-3 text-zinc-400 border-b border-edge/50 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell
+                      bordered
+                      className="text-muted whitespace-nowrap"
+                    >
                       {row.oeYieldBasis ?? row.paybackBasis ?? "—"}
-                    </td>
-                    <td className="py-2 px-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell
+                      bordered
+                      numeric
+                      className="text-right whitespace-nowrap"
+                    >
                       {formatYears(row.paybackCons)}
-                    </td>
-                    <td className="py-2 pl-3 text-right tabular-nums border-b border-edge/50 whitespace-nowrap">
+                    </TableCell>
+                    <TableCell
+                      bordered
+                      numeric
+                      className="text-right whitespace-nowrap"
+                    >
                       {formatDebt(row)}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-zinc-400">No peer comparison rows available.</p>
-        )}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="text-role-caption text-muted">
+              No peer comparison rows available.
+            </p>
+          )}
+        </Card>
       </section>
 
-      <section
-        className="rounded-card border border-edge p-4"
-        data-testid="report-section-history"
-      >
-        <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          Year-end market price vs. Owner Earnings per share valuation
-        </h3>
-        {history.rows.length > 0 ? (
-          <>
-            {history.firstYear && history.lastYear ? (
-              <p className="mb-2 text-zinc-400">
-                Treasury-implied value from {history.firstYear} to{" "}
-                {history.lastYear} 10-K filings (owner earnings per share
-                divided by the 30-year Treasury yield).
-              </p>
-            ) : null}
-            <div className="overflow-x-auto">
-              <table
-                className={`w-full ${
+      <section data-testid="report-section-history">
+        <Card variant="muted" className="space-y-3">
+          <h3 className="text-role-card text-strong">
+            Year-end market price vs. Owner Earnings per share valuation
+          </h3>
+          {history.rows.length > 0 ? (
+            <>
+              {history.firstYear && history.lastYear ? (
+                <p className="text-role-caption text-muted">
+                  Treasury-implied value from {history.firstYear} to{" "}
+                  {history.lastYear} 10-K filings (owner earnings per share
+                  divided by the 30-year Treasury yield).
+                </p>
+              ) : null}
+              <Table
+                className={
                   showFiscalYearEndPrice ? "min-w-[34rem]" : "min-w-[26rem]"
-                } text-sm border-separate border-spacing-0`}
+                }
               >
-                <thead>
-                  <tr className="text-zinc-400">
-                    <th scope="col" className="py-2 pr-3 text-left font-semibold border-b border-edge whitespace-nowrap">
-                      Fiscal year
-                    </th>
-                    <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell scope="col">Fiscal year</TableHeaderCell>
+                    <TableHeaderCell
+                      scope="col"
+                      bordered
+                      className="text-right"
+                    >
                       Owner Earnings / share
-                    </th>
-                    <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                    </TableHeaderCell>
+                    <TableHeaderCell
+                      scope="col"
+                      bordered
+                      className="text-right"
+                    >
                       30-year Treasury yield
-                    </th>
-                    <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                    </TableHeaderCell>
+                    <TableHeaderCell
+                      scope="col"
+                      bordered
+                      className="text-right"
+                    >
                       Implied value
-                    </th>
+                    </TableHeaderCell>
                     {showFiscalYearEndPrice ? (
                       <>
-                        <th scope="col" className="py-2 px-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                        <TableHeaderCell
+                          scope="col"
+                          bordered
+                          className="text-right"
+                        >
                           Year-end price
-                        </th>
-                        <th scope="col" className="py-2 pl-3 text-right font-semibold border-b border-edge whitespace-nowrap">
+                        </TableHeaderCell>
+                        <TableHeaderCell
+                          scope="col"
+                          bordered
+                          className="text-right"
+                        >
                           Vs. implied
-                        </th>
+                        </TableHeaderCell>
                       </>
                     ) : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.rows.map((row) => (
-                    <tr key={row.year}>
-                      <td className="py-2 pr-3 border-b border-edge/50 tabular-nums whitespace-nowrap">
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {history.rows.map((row, index) => (
+                    <TableRow
+                      key={row.year}
+                      variant={index % 2 === 0 ? "even" : "odd"}
+                    >
+                      <TableCell numeric className="whitespace-nowrap">
                         {row.year}
-                      </td>
-                      <td className="py-2 px-3 text-right border-b border-edge/50 tabular-nums whitespace-nowrap">
+                      </TableCell>
+                      <TableCell
+                        bordered
+                        numeric
+                        className="text-right whitespace-nowrap"
+                      >
                         {row.oePerShareDisplay ?? formatUsd(row.oePerShare)}
-                      </td>
-                      <td className="py-2 px-3 text-right border-b border-edge/50 tabular-nums whitespace-nowrap">
+                      </TableCell>
+                      <TableCell
+                        bordered
+                        numeric
+                        className="text-right whitespace-nowrap"
+                      >
                         {row.treasuryDisplay ??
                           formatTreasuryPct(row.treasuryPct)}
-                      </td>
-                      <td className="py-2 px-3 text-right border-b border-edge/50 tabular-nums whitespace-nowrap">
+                      </TableCell>
+                      <TableCell
+                        bordered
+                        numeric
+                        className="text-right whitespace-nowrap"
+                      >
                         {row.impliedValueDisplay ??
                           formatUsd(row.impliedValuePerShare)}
-                      </td>
+                      </TableCell>
                       {showFiscalYearEndPrice ? (
                         <>
-                          <td className="py-2 px-3 text-right border-b border-edge/50 tabular-nums whitespace-nowrap">
+                          <TableCell
+                            bordered
+                            numeric
+                            className="text-right whitespace-nowrap"
+                          >
                             {formatUsd(row.fiscalYearEndPrice)}
-                          </td>
-                          <td className="py-2 pl-3 text-right border-b border-edge/50 tabular-nums whitespace-nowrap">
+                          </TableCell>
+                          <TableCell
+                            bordered
+                            numeric
+                            className="text-right whitespace-nowrap"
+                          >
                             {formatSignedPct(row.pctDiff)}
-                          </td>
+                          </TableCell>
                         </>
                       ) : null}
-                    </tr>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        ) : (
-          <p className="text-zinc-400">No multi-year history rows available.</p>
-        )}
+                </TableBody>
+              </Table>
+            </>
+          ) : (
+            <p className="text-role-caption text-muted">
+              No multi-year history rows available.
+            </p>
+          )}
+        </Card>
       </section>
 
-      <section
-        className="rounded-card border border-edge p-4"
-        data-testid="report-section-value"
-      >
-        <h3 className="text-base font-semibold text-zinc-100 mb-2">
-          Value is what I get
-        </h3>
-        <ul className="space-y-1 text-zinc-300">
-          {price.price !== null && dollar.conservativeCentsPerDollar !== null ? (
-            <li>
-              <span className="text-zinc-100">What I pay today:</span>{" "}
-              {formatUsd(price.price)} buys{" "}
-              {formatCents(dollar.conservativeCentsPerDollar)} of annual owner
-              earnings per dollar
-              {dollar.conservativeBasis
-                ? ` (${dollar.conservativeBasis})`
-                : ""}
-              {dollar.conservativePaybackYears !== null
-                ? `, a ${formatYears(dollar.conservativePaybackYears)}-year wait at a flat pace`
-                : ""}
-              .
-            </li>
-          ) : null}
-          {value.oeTrend ? (
-            <li>
-              <span className="text-zinc-100">Owner earnings trend:</span>{" "}
-              Owner earnings per share is {value.oeTrend.trend} from{" "}
-              {value.oeTrend.firstYear} to {value.oeTrend.lastYear}.
-            </li>
-          ) : null}
-          {value.sharesOutstandingLatestDisplay ? (
-            <li>
-              <span className="text-zinc-100">Shares outstanding:</span>{" "}
-              {value.sharesOutstandingFirstDisplay &&
-              value.sharesOutstandingFirstDisplay !==
-                value.sharesOutstandingLatestDisplay
-                ? `${value.sharesOutstandingFirstDisplay} to ${value.sharesOutstandingLatestDisplay}`
-                : value.sharesOutstandingLatestDisplay}
-              .
-            </li>
-          ) : null}
-          {value.debtPerShareLatestDisplay ? (
-            <li>
-              <span className="text-zinc-100">Debt per share:</span>{" "}
-              {value.debtPerShareLatestDisplay} in the latest 10-K.
-            </li>
-          ) : null}
-          {value.oeNote ? (
-            <li className="text-zinc-400">{value.oeNote}</li>
-          ) : null}
-          {value.oeBasisNote ? (
-            <li className="text-zinc-400">{value.oeBasisNote}</li>
-          ) : null}
-        </ul>
+      <section data-testid="report-section-value">
+        <Card variant="muted" className="space-y-3">
+          <h3 className="text-role-card text-strong">Value is what I get</h3>
+          <ul className="space-y-1 text-role-body text-body">
+            {price.price !== null &&
+            dollar.conservativeCentsPerDollar !== null ? (
+              <li>
+                <span className="font-medium text-strong">
+                  What I pay today:
+                </span>{" "}
+                {formatUsd(price.price)} buys{" "}
+                {formatCents(dollar.conservativeCentsPerDollar)} of annual
+                owner earnings per dollar
+                {dollar.conservativeBasis
+                  ? ` (${dollar.conservativeBasis})`
+                  : ""}
+                {dollar.conservativePaybackYears !== null
+                  ? `, a ${formatYears(dollar.conservativePaybackYears)}-year wait at a flat pace`
+                  : ""}
+                .
+              </li>
+            ) : null}
+            {value.oeTrend ? (
+              <li>
+                <span className="font-medium text-strong">
+                  Owner earnings trend:
+                </span>{" "}
+                Owner earnings per share is {value.oeTrend.trend} from{" "}
+                {value.oeTrend.firstYear} to {value.oeTrend.lastYear}.
+              </li>
+            ) : null}
+            {value.sharesOutstandingLatestDisplay ? (
+              <li>
+                <span className="font-medium text-strong">
+                  Shares outstanding:
+                </span>{" "}
+                {value.sharesOutstandingFirstDisplay &&
+                value.sharesOutstandingFirstDisplay !==
+                  value.sharesOutstandingLatestDisplay
+                  ? `${value.sharesOutstandingFirstDisplay} to ${value.sharesOutstandingLatestDisplay}`
+                  : value.sharesOutstandingLatestDisplay}
+                .
+              </li>
+            ) : null}
+            {value.debtPerShareLatestDisplay ? (
+              <li>
+                <span className="font-medium text-strong">
+                  Debt per share:
+                </span>{" "}
+                {value.debtPerShareLatestDisplay} in the latest 10-K.
+              </li>
+            ) : null}
+            {value.oeNote ? (
+              <li className="text-role-caption text-muted">{value.oeNote}</li>
+            ) : null}
+            {value.oeBasisNote ? (
+              <li className="text-role-caption text-muted">
+                {value.oeBasisNote}
+              </li>
+            ) : null}
+          </ul>
+        </Card>
       </section>
     </div>
   );
