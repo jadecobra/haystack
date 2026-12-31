@@ -8,6 +8,8 @@ import {
   isValidEmail,
 } from "@/lib/subscribe";
 import { cn } from "../utils/cn";
+import { Button } from "./button";
+import { Input } from "./input";
 
 export type NewsletterSignupSource = "footer" | "ticker";
 
@@ -91,11 +93,11 @@ export function NewsletterSignup({ source, className }: NewsletterSignupProps) {
     >
       <h2
         id={headingId}
-        className="text-base sm:text-lg font-semibold text-foreground"
+        className="text-role-card text-strong"
       >
         LongMuch newsletter
       </h2>
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-role-caption text-muted">
         Get a weekly breakdown of one stock ticker.
       </p>
 
@@ -104,7 +106,7 @@ export function NewsletterSignup({ source, className }: NewsletterSignupProps) {
           role="status"
           aria-live="polite"
           data-testid={`newsletter-success-${source}`}
-          className="mt-4 text-sm sm:text-base text-zinc-200"
+          className="mt-4 text-role-body text-body"
         >
           {SUBSCRIBE_SUCCESS_MESSAGE}
         </p>
@@ -131,14 +133,14 @@ export function NewsletterSignup({ source, className }: NewsletterSignupProps) {
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="flex flex-col gap-1.5 min-w-0 sm:flex-1">
+            <div className="flex flex-col gap-2 min-w-0 sm:flex-1">
               <label
                 htmlFor={emailId}
-                className="text-sm font-medium text-zinc-300"
+                className="text-role-caption font-medium text-body"
               >
                 Email address
               </label>
-              <input
+              <Input
                 ref={emailInputRef}
                 id={emailId}
                 name="email"
@@ -161,20 +163,19 @@ export function NewsletterSignup({ source, className }: NewsletterSignupProps) {
                     setErrorText("");
                   }
                 }}
-                className={cn(
-                  "w-full min-w-0 min-h-12 rounded-lg border bg-surface px-3.5 py-2.5 text-base text-foreground placeholder:text-muted-2 focus:outline-none focus:border-edge-focus focus-visible:ring-2 focus-visible:ring-edge-focus/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
-                  status === "error" ? "border-danger" : "border-edge-strong",
-                )}
+                className="sm:flex-none"
               />
             </div>
 
-            <button
+            <Button
               type="submit"
+              variant="primary"
+              size="md"
               disabled={status === "submitting"}
-              className="min-h-12 w-full sm:w-auto shrink-0 rounded-lg bg-accent hover:bg-zinc-100 px-5 py-2.5 text-base font-semibold text-accent-fg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-edge-focus/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              className="w-full sm:w-auto"
             >
               {status === "submitting" ? "Subscribing…" : "Subscribe"}
-            </button>
+            </Button>
           </div>
 
           {status === "error" ? (
@@ -182,7 +183,7 @@ export function NewsletterSignup({ source, className }: NewsletterSignupProps) {
               id={errorId}
               role="alert"
               data-testid={`newsletter-error-${source}`}
-              className="mt-2 text-sm text-danger"
+              className="mt-2 text-role-caption text-danger"
             >
               {errorText}
             </p>

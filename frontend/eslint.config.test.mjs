@@ -164,9 +164,23 @@ describe("frontend eslint boundaries (#168)", () => {
     }
   });
 
+  it("includes shell, newsletter, analyze, and docs in raw-palette enforcement (#490)", () => {
+    for (const relPath of [
+      "app/components/page-shell.tsx",
+      "app/components/newsletter-signup.tsx",
+      "app/analyze-page.tsx",
+      "app/docs/page.tsx",
+    ]) {
+      assert.ok(
+        MIGRATED_PRIMITIVE_FILES.includes(relPath),
+        `${relPath} must be covered by MIGRATED_PRIMITIVE_FILES`,
+      );
+    }
+  });
+
   it("does not enforce raw color rule on unmigrated pages or ticker-report", async () => {
     for (const relPath of [
-      "app/analyze-page.tsx",
+      "app/[ticker]/page.tsx",
       "app/components/ticker-report.tsx",
     ]) {
       const messages = await lintSnippet(

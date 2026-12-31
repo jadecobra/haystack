@@ -432,6 +432,10 @@ export const MIGRATED_PRIMITIVE_FILES = [
   "app/components/card.tsx",
   "app/components/text-link.tsx",
   "app/components/disclosure-button.tsx",
+  "app/components/page-shell.tsx",
+  "app/components/newsletter-signup.tsx",
+  "app/analyze-page.tsx",
+  "app/docs/page.tsx",
 ];
 
 const RAW_TAILWIND_PALETTE_RE =

@@ -13,8 +13,8 @@ export interface PageShellProps {
 }
 
 const maxWidthClass = {
-  wide: "max-w-7xl",
-  prose: "max-w-3xl",
+  wide: "max-w-page",
+  prose: "max-w-reading",
 } as const;
 
 const textAlignClass = {
@@ -35,7 +35,7 @@ const PageShell = ({
   );
 
   return (
-    <div className="min-h-dvh bg-canvas text-foreground overflow-x-hidden flex flex-col">
+    <div className="min-h-dvh bg-canvas text-body overflow-x-hidden flex flex-col">
       <main
         className={cn(
           "flex-1",
@@ -44,9 +44,9 @@ const PageShell = ({
       >
         <div
           className={cn(
-            "w-full mx-auto px-4 sm:px-6",
+            "w-full mx-auto px-gutter-sm sm:px-gutter-md",
             maxWidthClass[maxWidth],
-            centerViewport ? "py-8 sm:py-16" : "py-10 sm:py-16",
+            centerViewport ? "py-8 sm:py-16" : "py-12 sm:py-16",
             textAlignClass[textAlign],
             className,
           )}
@@ -56,17 +56,17 @@ const PageShell = ({
       </main>
       <footer
         data-testid="site-footer"
-        className="border-t border-edge bg-canvas text-foreground"
+        className="border-t border-edge bg-canvas text-body"
       >
         <div
           className={cn(
-            "w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8",
+            "w-full mx-auto px-gutter-sm sm:px-gutter-md py-8 sm:py-12 space-y-8",
             maxWidthClass[maxWidth],
             textAlignClass[textAlign],
           )}
         >
           <NewsletterSignup source="footer" className="mx-auto max-w-xl" />
-          <div className="space-y-2 text-muted-2 text-sm sm:text-base px-1">
+          <div className="space-y-2 text-subtle text-role-caption px-1">
             <nav
               aria-label="Site navigation"
               data-testid="site-nav"
