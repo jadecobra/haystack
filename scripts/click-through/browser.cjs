@@ -527,7 +527,7 @@ async function waitForMetrics(page, timeoutMs, bag) {
   if (!heading) throw edgarTimeout('EDGAR timeout waiting for metrics table');
   const alertErr = await readAlertError(page, {});
   if (alertErr) throw alertErr;
-  if (!/·|Apple/.test(heading)) throw new Error('company name is missing');
+  if (!/·|\([^)]+\)|Apple/.test(heading)) throw new Error('company name is missing');
   await expandSections(page);
   const metricsTable = page.locator('table').first();
   if ((await metricsTable.count()) < 1) throw new Error('metrics table is missing');
