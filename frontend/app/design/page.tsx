@@ -154,6 +154,13 @@ const COLOR_GROUPS = [
         swatchClass: "bg-danger",
       },
       {
+        name: "--lm-chart-baseline",
+        utility: "bg-chart-baseline",
+        role: "Backtest equal-weight baseline series",
+        contrast: "7.83:1 on canvas",
+        swatchClass: "bg-chart-baseline",
+      },
+      {
         name: "--lm-edge",
         utility: "border-edge",
         role: "Structural card hairline",

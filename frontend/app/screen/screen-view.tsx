@@ -37,8 +37,8 @@ function skeletonRows(columnCount: number): Array<{ kind: "data"; cells: ReactNo
 
 function filterChipClass(active: boolean): string {
   return active
-    ? "border-edge-control bg-surface-active text-strong"
-    : "border-edge-strong bg-transparent text-body hover:bg-surface-hover hover:text-strong";
+    ? "border-edge-focus bg-surface-active text-strong"
+    : "border-edge-control bg-transparent text-body hover:bg-surface-hover hover:text-strong";
 }
 
 export type ScreenViewProps =
@@ -119,7 +119,7 @@ export function ScreenView(props: ScreenViewProps) {
       <span key="oe-yield" data-testid="screen-oe-yield">
         {fmtPct(row.oe_yield)}
         {row.oe_yield != null && row.oe_basis_note ? (
-          <span className="ml-1 text-xs text-subtle">{row.oe_basis_note}</span>
+          <span className="ml-1 text-role-caption text-subtle">{row.oe_basis_note}</span>
         ) : null}
       </span>,
       fmtMoney(row.oe_per_share),

@@ -426,27 +426,7 @@ function classifyEffectOrTimerCall(node) {
   return null;
 }
 
-export const MIGRATED_PRIMITIVE_FILES = [
-  "app/components/button.tsx",
-  "app/components/input.tsx",
-  "app/components/card.tsx",
-  "app/components/text-link.tsx",
-  "app/components/disclosure-button.tsx",
-  "app/components/page-shell.tsx",
-  "app/components/newsletter-signup.tsx",
-  "app/analyze-page.tsx",
-  "app/docs/page.tsx",
-  "app/components/table.tsx",
-  "app/components/data-table.tsx",
-  "app/screen/screen-view.tsx",
-  "app/sectors/page.tsx",
-  "app/sector/[slug]/page.tsx",
-  "app/sector-table.tsx",
-  "app/backtest/page.tsx",
-  "app/backtest/backtest-view.tsx",
-  "app/components/ticker-report.tsx",
-  "app/[ticker]/page.tsx",
-];
+export const OG_IMAGE_ALLOWLIST = ["app/[ticker]/opengraph-image.tsx"];
 
 const RAW_TAILWIND_PALETTE_RE =
   /^(?:[a-z]+-)+(?:zinc|gray|neutral|slate|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}$/;
@@ -455,11 +435,26 @@ const RAW_BW_UTILITY_RE =
 const RAW_HEX_COLOR_RE =
   /(?:^|[^0-9a-zA-Z_-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F])/;
 
+const PERMITTED_SPACING_STEPS = new Set([
+  "0",
+  "1",
+  "2",
+  "3",
+  "4",
+  "6",
+  "8",
+  "12",
+  "16",
+]);
+const SPACING_UTILITY_RE =
+  /^-?(?:p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|space-x|space-y)-(\d+(?:\.\d+)?|\[[^\]]+\])$/;
+const ARBITRARY_PX_UTILITY_RE = /^[a-z-]+-\[\d+(?:\.\d+)?px\]$/i;
+
 function findRawColorViolation(text) {
   const hexMatch = RAW_HEX_COLOR_RE.exec(text);
   if (hexMatch) {
     const token = hexMatch[0].replace(/^[^#]*/, "");
-    return `Raw hex literal "${token}" is forbidden in migrated primitives; use semantic tokens from globals.css.`;
+    return `Raw hex literal "${token}" is forbidden in frontend/app/; use semantic tokens from globals.css.`;
   }
   for (const rawToken of text.split(/\s+/)) {
     if (!rawToken) continue;
@@ -468,7 +463,22 @@ function findRawColorViolation(text) {
       RAW_TAILWIND_PALETTE_RE.test(utility) ||
       RAW_BW_UTILITY_RE.test(utility)
     ) {
-      return `Raw Tailwind palette class "${rawToken}" is forbidden in migrated primitives; use semantic tokens from globals.css.`;
+      return `Raw Tailwind palette class "${rawToken}" is forbidden in frontend/app/; use semantic tokens from globals.css.`;
+    }
+  }
+  return null;
+}
+
+function findOffScaleSpacingViolation(text) {
+  for (const rawToken of text.split(/\s+/)) {
+    if (!rawToken) continue;
+    const utility = rawToken.split(":").pop().replace(/^!+|!+$/g, "");
+    if (ARBITRARY_PX_UTILITY_RE.test(utility)) {
+      return `Arbitrary px class "${rawToken}" is forbidden in frontend/app/; use the 4px spacing scale from docs/design-system.md.`;
+    }
+    const spacingMatch = SPACING_UTILITY_RE.exec(utility);
+    if (spacingMatch && !PERMITTED_SPACING_STEPS.has(spacingMatch[1])) {
+      return `Off-scale spacing class "${rawToken}" is forbidden in frontend/app/; permitted steps are 0, 1, 2, 3, 4, 6, 8, 12, and 16.`;
     }
   }
   return null;
@@ -517,13 +527,42 @@ const haystackPlugin = {
         type: "problem",
         docs: {
           description:
-            "Disallow raw Tailwind palette color classes and raw hex literals in migrated primitives.",
+            "Disallow raw Tailwind palette color classes and raw hex literals in frontend/app/.",
         },
         schema: [],
       },
       create(context) {
         function checkText(node, text) {
           const message = findRawColorViolation(text);
+          if (message) {
+            context.report({ node, message });
+          }
+        }
+
+        return {
+          Literal(node) {
+            if (typeof node.value === "string") {
+              checkText(node, node.value);
+            }
+          },
+          TemplateElement(node) {
+            checkText(node, node.value.raw);
+          },
+        };
+      },
+    },
+    "no-off-scale-spacing": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow off-scale Tailwind spacing utilities and arbitrary px values in frontend/app/.",
+        },
+        schema: [],
+      },
+      create(context) {
+        function checkText(node, text) {
+          const message = findOffScaleSpacingViolation(text);
           if (message) {
             context.report({ node, message });
           }
@@ -559,11 +598,13 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: MIGRATED_PRIMITIVE_FILES.map((file) =>
+    files: ["app/**/*.tsx"],
+    ignores: OG_IMAGE_ALLOWLIST.map((file) =>
       file.replace(/[\\[\]]/g, "\\$&"),
     ),
     rules: {
       "haystack/no-raw-color-classes": "error",
+      "haystack/no-off-scale-spacing": "error",
     },
   },
   {
