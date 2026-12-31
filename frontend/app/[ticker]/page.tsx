@@ -12,20 +12,20 @@ import { tickerSeoSentence, tickerSeoSummary } from '@/lib/tickerSeo';
 
 export const maxDuration = 60;
 
-/** Plain-text summary from the bundled screen file; no backend call (#321). */
+/** Plain-text summary from the bundled screen file; no backend call. */
 function TickerSeoSummary({ symbol }: { symbol: string }) {
   const summary = tickerSeoSummary(snapshot.rows, symbol);
   if (!summary) return null;
   const facts = [summary.sector, summary.indexLabel].filter(Boolean).join(' · ');
   return (
     <section
-      className="mx-auto mb-8 w-full max-w-4xl text-left text-sm sm:text-base text-zinc-300"
+      className="mx-auto mb-8 w-full max-w-4xl space-y-1 text-left text-role-body text-body"
       data-testid="ticker-seo-summary"
     >
-      <h2 className="text-lg sm:text-xl font-semibold text-zinc-100">
+      <h2 className="text-role-section text-strong">
         {summary.name} ({summary.ticker})
       </h2>
-      {facts ? <p className="text-zinc-400">{facts}</p> : null}
+      {facts ? <p className="text-role-caption text-muted">{facts}</p> : null}
       <p>{tickerSeoSentence(summary)}</p>
     </section>
   );
