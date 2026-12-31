@@ -615,8 +615,11 @@ describe("GET /api/newsletter/weekly", () => {
     assert.ok(email.html.includes("As of 2027-01-08"));
     assert.ok(email.html.includes("4.50%"));
     assert.ok(email.text.includes("DGS30) as of 2027-01-08: 4.50%"));
-    assert.ok(email.html.includes("https://longmuch.com/LULU"));
-    assert.ok(email.text.includes("https://longmuch.com/LULU"));
+    assert.match(email.html, /href="https:\/\/longmuch\.com\/LULU"/);
+    assert.match(
+      email.text,
+      /Check the full numbers: https:\/\/longmuch\.com\/LULU(?:\s|$)/,
+    );
     assert.ok(email.html.includes(RESEND_UNSUBSCRIBE_URL));
     assert.ok(email.text.includes(RESEND_UNSUBSCRIBE_URL));
   });
