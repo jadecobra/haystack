@@ -1,7 +1,8 @@
 import Link from "next/link";
-import type {
-  TickerReport as TickerReportModel,
-  TickerReportPeerRow,
+import {
+  peersSnapshotNote,
+  type TickerReport as TickerReportModel,
+  type TickerReportPeerRow,
 } from "../../lib/tickerReport";
 
 export type TickerReportProps = {
@@ -58,6 +59,7 @@ export function TickerReport({ report }: TickerReportProps) {
     (row) => row.fiscalYearEndPrice !== null,
   );
   const peerCount = peers.rows.filter((row) => !row.current).length;
+  const peersBasisNote = peersSnapshotNote({ price, peers });
   const avgLabel =
     dollar.avgYears !== null ? `${dollar.avgYears}y avg` : "5y avg";
   const paybackParts: string[] = [];
@@ -283,6 +285,11 @@ export function TickerReport({ report }: TickerReportProps) {
               ? ` (showing ${peers.rows.length} of ${peers.total})`
               : ""}
             :
+          </p>
+        ) : null}
+        {peersBasisNote ? (
+          <p className="mb-2 text-zinc-400" data-testid="report-peers-basis">
+            {peersBasisNote}
           </p>
         ) : null}
         {peers.rows.length > 0 ? (

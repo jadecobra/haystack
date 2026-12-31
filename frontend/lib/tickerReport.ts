@@ -2,7 +2,7 @@ import type { Analysis, MetricRow } from "./analysis.ts";
 import { classificationSchemeLabel } from "./classificationLabel.ts";
 import { COMPANY_BLURBS } from "./companyBlurbs.ts";
 import { paybackSentence } from "./paybackCopy.ts";
-import type { PeersBlock } from "./peersCopy.ts";
+import type { PeersBlock, PeerRow } from "./peersCopy.ts";
 import { sectorSlug, type DebtState } from "./sectorTable.ts";
 import {
   conservativeOeYield,
@@ -78,6 +78,7 @@ export type TickerReportPeers = {
   basis: PeersBlock["basis"] | null;
   group: string | null;
   subIndustry: string | null;
+  peersAsOf: string | null;
   total: number;
   rows: TickerReportPeerRow[];
 };
@@ -152,6 +153,76 @@ function displayCell(row: MetricRow | undefined, year: string | null): string | 
   return typeof val === "string" && val.trim() ? val.trim() : null;
 }
 
+function mapPeerRow(
+  row: PeerRow,
+  live: {
+    price: number | null;
+    hasLivePayback: boolean;
+    conservativeYield: number | null;
+    conservativeBasis: string | null;
+    conservativePaybackYears: number | null;
+  },
+): TickerReportPeerRow {
+  const isCurrent = row.current === true;
+  let rowPrice = finiteOrNull(row.price);
+  let oeYieldCons = finiteOrNull(row.oe_yield_cons ?? row.oe_yield);
+  let oeYieldBasis = row.oe_yield_basis ?? null;
+  let paybackCons = finiteOrNull(row.payback_cons ?? row.payback_years);
+  let paybackBasis = row.payback_basis ?? null;
+
+  if (isCurrent && live.price !== null) {
+    rowPrice = live.price;
+    if (live.hasLivePayback) {
+      oeYieldCons = live.conservativeYield;
+      oeYieldBasis =
+        live.conservativeYield !== null ? live.conservativeBasis : null;
+      paybackCons = live.conservativePaybackYears;
+      paybackBasis =
+        live.conservativePaybackYears !== null ? live.conservativeBasis : null;
+    } else {
+      oeYieldCons = null;
+      oeYieldBasis = null;
+      paybackCons = null;
+      paybackBasis = null;
+    }
+  }
+
+  return {
+    ticker: row.ticker,
+    name: row.name,
+    price: rowPrice,
+    oeYieldCons,
+    oeYieldBasis,
+    paybackCons,
+    paybackBasis,
+    debtToEquity: finiteOrNull(row.debt_to_equity),
+    debtState: row.debt_state,
+    current: isCurrent,
+    missing: row.missing ?? null,
+  };
+}
+
+export function peersSnapshotNote(
+  report: Pick<TickerReport, "price" | "peers">,
+): string | null {
+  const { price, peers } = report;
+  if (!peers.peersAsOf || peers.rows.length === 0) return null;
+  if (price.price === null) {
+    return `Snapshot values as of ${peers.peersAsOf}.`;
+  }
+  const hasPeers = peers.rows.some((row) => !row.current);
+  if (!hasPeers) return null;
+  if (price.priceAsOf === peers.peersAsOf) return null;
+  const hasCurrent = peers.rows.some((row) => row.current);
+  if (!hasCurrent) {
+    return `Peer rows use the ${peers.peersAsOf} snapshot.`;
+  }
+  const closeLabel = price.priceAsOf
+    ? `the ${price.priceAsOf} close`
+    : "the latest close";
+  return `${price.ticker} uses ${closeLabel}. Peer rows use the ${peers.peersAsOf} snapshot.`;
+}
+
 export function buildTickerReport(
   analysis: Analysis,
   options?: TickerReportOptions,
@@ -221,6 +292,16 @@ export function buildTickerReport(
   const selectedPeerRows = currentPeerRow
     ? [currentPeerRow, ...otherPeerRows]
     : otherPeerRows;
+  const otherPeerDates = otherPeerRows
+    .map((row) => row.price_as_of?.trim() || null)
+    .filter((d): d is string => d !== null);
+  const currentSnapshotDate = currentPeerRow?.price_as_of?.trim() || null;
+  const peersAsOf =
+    otherPeerDates.length > 0
+      ? otherPeerDates.reduce((latest, date) => (date > latest ? date : latest))
+      : price === null
+        ? currentSnapshotDate
+        : null;
 
   const oeRow = findRow(analysis.rows, "Owner Earnings per Share");
   const treasuryRow = findRow(analysis.rows, "30 Year Treasury (DGS30)");
@@ -293,20 +374,17 @@ export function buildTickerReport(
       basis: peersBlock?.basis ?? null,
       group: peersBlock?.group ?? null,
       subIndustry: peersBlock?.sub_industry ?? null,
+      peersAsOf,
       total: peersBlock?.total ?? 0,
-      rows: selectedPeerRows.map((row) => ({
-        ticker: row.ticker,
-        name: row.name,
-        price: finiteOrNull(row.price),
-        oeYieldCons: finiteOrNull(row.oe_yield_cons ?? row.oe_yield),
-        oeYieldBasis: row.oe_yield_basis ?? null,
-        paybackCons: finiteOrNull(row.payback_cons ?? row.payback_years),
-        paybackBasis: row.payback_basis ?? null,
-        debtToEquity: finiteOrNull(row.debt_to_equity),
-        debtState: row.debt_state,
-        current: row.current === true,
-        missing: row.missing ?? null,
-      })),
+      rows: selectedPeerRows.map((row) =>
+        mapPeerRow(row, {
+          price,
+          hasLivePayback: payback !== null,
+          conservativeYield,
+          conservativeBasis,
+          conservativePaybackYears,
+        }),
+      ),
     },
     history: {
       firstYear,
