@@ -90,7 +90,7 @@ function buildTableRows(args: {
           <>
             <div>{treasuryLabel}</div>
             <div
-              className="text-xs text-muted-2 font-normal mt-0.5 whitespace-normal"
+              className="text-role-caption text-subtle font-normal mt-1 whitespace-normal"
               data-testid="dgs30-as-of"
             >
               {dgs30Line}
@@ -122,7 +122,7 @@ const SECTION_IDS = [...LOCKED_GROUPS.map((group) => group.id), PEERS_SECTION, S
 type AnalyzePageProps = {
   initialTicker?: string;
   initialOpenSections?: string | null;
-  /** Server-rendered screen summary (#321); lands in the first HTML response. */
+  /** Server-rendered screen summary; lands in the first HTML response. */
   seoSummary?: ReactNode;
   afterResults?: ReactNode;
   initialView?: AnalyzeView<Analysis>;
@@ -235,7 +235,7 @@ export function AnalyzePage({
     <PageShell maxWidth="wide" centerViewport textAlign="center">
       <Link
         href="/"
-        className="mx-auto mb-8 sm:mb-16 block w-full max-w-xs sm:max-w-sm md:max-w-md"
+        className="mx-auto mb-8 sm:mb-16 block w-full max-w-xs sm:max-w-sm md:max-w-md rounded-control-md lm-focus-ring"
       >
         <Image
           src="/logo.svg"
@@ -270,7 +270,7 @@ export function AnalyzePage({
       {seoSummary}
 
       {errorMessage && (
-        <p className="text-danger mb-8" role="alert">
+        <p className="text-role-body text-danger mb-8" role="alert">
           {errorMessage}
         </p>
       )}
@@ -278,7 +278,7 @@ export function AnalyzePage({
       {(view.kind === 'waiting' || view.kind === 'ready') && cardTicker && (
         <Card variant="raised" className="overflow-hidden text-left">
           <h2
-            className="text-lg sm:text-xl font-semibold text-zinc-100 mb-1 break-words"
+            className="text-role-section text-strong mb-1 break-words"
             data-testid="company-heading"
           >
             {view.kind === 'waiting'
@@ -289,18 +289,18 @@ export function AnalyzePage({
           </h2>
           {classLabel ? (
             <p
-              className="mb-4 text-sm sm:text-base text-zinc-400"
+              className="mb-4 text-role-caption text-muted"
               data-testid="classification"
             >
               <span>{classLabel}</span>
               {classScheme ? (
-                <span className="text-muted-2"> · {classScheme}</span>
+                <span className="text-subtle"> · {classScheme}</span>
               ) : null}
             </p>
           ) : null}
           {view.kind === 'waiting' && (
             <p
-              className="text-sm sm:text-base text-zinc-400 mb-4 inline-flex items-center gap-2"
+              className="text-role-caption text-muted mb-4 inline-flex items-center gap-2"
               data-testid="analyze-wait-status"
               aria-live="polite"
             >
@@ -315,7 +315,7 @@ export function AnalyzePage({
               })}
             />
           ) : null}
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-4 text-sm">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-4 text-role-caption">
             {view.kind === 'ready' && ready ? (
               <TextLink
                 href={`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent((ready.cik && ready.cik.trim()) || ready.ticker)}&type=10-K&dateb=&owner=include&count=40`}
@@ -329,22 +329,24 @@ export function AnalyzePage({
               <span />
             )}
             <div className="flex items-center gap-4">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 data-testid="sections-expand-all"
                 onClick={() => applyOpenSections(new Set(SECTION_IDS))}
-                className="min-h-6 min-w-6 py-1 text-zinc-400 hover:text-zinc-100"
+                className="text-muted hover:text-strong"
               >
                 Expand all
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 data-testid="sections-collapse-all"
                 onClick={() => applyOpenSections(new Set())}
-                className="min-h-6 min-w-6 py-1 text-zinc-400 hover:text-zinc-100"
+                className="text-muted hover:text-strong"
               >
                 Collapse all
-              </button>
+              </Button>
             </div>
           </div>
           <DataTable
@@ -356,7 +358,7 @@ export function AnalyzePage({
           {peersTitle && peersBlock ? (
             <section className="mt-6" data-testid="peers-section">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                <h3 className="text-base sm:text-lg text-zinc-300">
+                <h3 className="text-role-card text-strong">
                   <DisclosureButton
                     sectionId={PEERS_SECTION}
                     open={openSections.has(PEERS_SECTION)}
@@ -366,58 +368,59 @@ export function AnalyzePage({
                   </DisclosureButton>
                 </h3>
                 {openSections.has(PEERS_SECTION) && showPeersDebtToggle ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     aria-pressed={effectivePeersDebtNone}
                     data-testid="peers-debt-toggle"
                     onClick={() => setPeersDebtNone((prev) => !prev)}
-                    className={`min-h-6 min-w-6 text-xs rounded border px-2 py-1 ${
+                    className={
                       effectivePeersDebtNone
-                        ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                        : 'border-zinc-600 text-zinc-300 hover:text-zinc-100'
-                    }`}
+                        ? 'border-edge-focus bg-surface-active text-strong'
+                        : 'text-muted hover:text-strong'
+                    }
                   >
                     No debt
-                  </button>
+                  </Button>
                 ) : null}
               </div>
               {openSections.has(PEERS_SECTION) ? (
                 <>
                   {effectivePeersDebtNone ? (
                     <>
-                      <p className="text-sm text-muted-2 mb-1" data-testid="peers-debt-count">
+                      <p className="text-role-caption text-subtle mb-1" data-testid="peers-debt-count">
                         {peerDebtSummary.shown.length} of {peerDebtSummary.total} names
                       </p>
-                      <p className="text-sm text-muted-2 mb-2" data-testid="peers-debt-caveat">
+                      <p className="text-role-caption text-subtle mb-2" data-testid="peers-debt-caveat">
                         {debtCaveat(peerDebtSummary.unknownExcluded)}
                       </p>
                     </>
                   ) : null}
                   {peersSub || peersWidenLink ? (
-                    <p className="text-sm text-muted-2 mb-2" data-testid="peers-note">
+                    <p className="text-role-caption text-subtle mb-2" data-testid="peers-note">
                       {peersSub}
                       {peersSub && peersWidenLink ? ' · ' : null}
                       {peersWidenLink ? (
-                        <Link
+                        <TextLink
                           href={peersWidenLink.href}
                           data-testid="peers-widen-link"
-                          className="underline underline-offset-4 text-zinc-300 hover:text-white"
+                          className="text-body"
                         >
                           {peersWidenLink.label}
-                        </Link>
+                        </TextLink>
                       ) : null}
                     </p>
                   ) : null}
                   {peersBlock.rows && peersBlock.rows.length > 0 ? (
                     effectivePeersDebtNone && peerDebtSummary.shown.length === 0 ? (
-                      <p className="text-sm text-zinc-400" data-testid="peers-debt-empty">
+                      <p className="text-role-caption text-muted" data-testid="peers-debt-empty">
                         No debt-free peers in this table.
                       </p>
                     ) : (
                     <div className="max-h-[70vh] overflow-auto">
-                      <table className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0">
+                      <table className="w-full min-w-[36rem] text-role-caption sm:text-role-body border-separate border-spacing-0">
                         <thead>
-                          <tr className="border-b border-edge">
+                          <tr className="border-b border-table-border">
                             {SECTOR_TABLE_HEADERS.map((header, index) => {
                               const key =
                                 header === 'OE yield' ? 'oe_yield' : header === 'NI margin' ? 'ni_margin' : null;
@@ -427,18 +430,19 @@ export function AnalyzePage({
                                 key={header}
                                 scope="col"
                                 aria-sort={key ? (active ? 'descending' : 'none') : undefined}
-                                className={`text-left py-2 sm:py-3 px-2 font-semibold text-zinc-400 whitespace-nowrap sticky top-0 border-b border-edge bg-canvas z-20${
-                                  index === 0 ? ' left-0 z-30' : ' border-l border-edge/40'
+                                className={`text-left py-2 sm:py-3 px-2 font-semibold text-muted whitespace-nowrap sticky top-0 border-b border-table-border bg-canvas z-20${
+                                  index === 0 ? ' left-0 z-30' : ' border-l border-table-border-subtle'
                                 }`}
                               >
                                 {key ? (
-                                  <button
-                                    type="button"
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
                                     onClick={() => setPeerSort(key)}
-                                    className={active ? 'text-white' : 'hover:text-white'}
+                                    className={active ? 'px-2 text-strong' : 'px-2 text-muted hover:text-strong'}
                                   >
                                     {header}
-                                  </button>
+                                  </Button>
                                 ) : (
                                   header
                                 )}
@@ -461,37 +465,35 @@ export function AnalyzePage({
                                 aria-current={isCurrent ? 'true' : undefined}
                                 className={
                                   isCurrent
-                                    ? 'bg-zinc-800 font-semibold'
+                                    ? 'bg-surface-hover font-semibold'
                                     : 'bg-canvas'
                                 }
                               >
                                 <td
                                   className={`py-2 sm:py-3 px-2 whitespace-normal max-w-[16rem] sm:max-w-xs sticky left-0 z-10 ${
-                                    isCurrent ? 'bg-zinc-800' : 'bg-canvas'
+                                    isCurrent ? 'bg-surface-hover' : 'bg-canvas'
                                   }`}
                                 >
-                                  <Link
+                                  <TextLink
                                     href={`/${row.ticker}`}
                                     data-testid="peer-link"
                                     title={row.name ?? undefined}
-                                    className={`underline underline-offset-4 hover:text-white ${
-                                      isCurrent ? 'text-white' : 'text-zinc-200'
-                                    }`}
+                                    className={isCurrent ? 'text-strong' : 'text-body'}
                                   >
                                     {row.ticker}
-                                  </Link>
+                                  </TextLink>
                                 </td>
                                 {cells.map((text, i) => {
                                   if (i === OE_YIELD_CELL_INDEX) {
                                     return (
                                       <td
                                         key="OE yield"
-                                        className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                        className="py-2 sm:py-3 px-2 text-body tabular-nums whitespace-nowrap border-l border-table-border-subtle"
                                       >
                                         <span data-testid="peer-oe-yield">
                                           {text}
                                           {row.oe_yield != null && row.oe_basis_note ? (
-                                            <span className="ml-1 text-xs text-muted-2">{row.oe_basis_note}</span>
+                                            <span className="ml-1 text-role-caption text-subtle">{row.oe_basis_note}</span>
                                           ) : null}
                                         </span>
                                       </td>
@@ -502,12 +504,12 @@ export function AnalyzePage({
                                     return (
                                       <td
                                         key="Price"
-                                        className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                        className="py-2 sm:py-3 px-2 text-body tabular-nums whitespace-nowrap border-l border-table-border-subtle"
                                       >
                                         <span data-testid="peer-price" title={cell.title ?? undefined}>
                                           {cell.amount}
                                           {cell.asOf ? (
-                                            <span className="ml-1 text-xs text-muted-2">{cell.asOf}</span>
+                                            <span className="ml-1 text-role-caption text-subtle">{cell.asOf}</span>
                                           ) : null}
                                         </span>
                                       </td>
@@ -517,7 +519,7 @@ export function AnalyzePage({
                                     return (
                                       <td
                                         key={SECTOR_TABLE_HEADERS[i + 1]}
-                                        className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                        className="py-2 sm:py-3 px-2 text-body tabular-nums whitespace-nowrap border-l border-table-border-subtle"
                                       >
                                         {text}
                                       </td>
@@ -527,7 +529,7 @@ export function AnalyzePage({
                                   return (
                                     <td
                                       key="de"
-                                      className="py-2 sm:py-3 px-2 text-zinc-300 whitespace-nowrap border-l border-edge/40"
+                                      className="py-2 sm:py-3 px-2 text-body tabular-nums whitespace-nowrap border-l border-table-border-subtle"
                                     >
                                       <span
                                         data-testid="peer-de"
@@ -547,29 +549,29 @@ export function AnalyzePage({
                     </div>
                     )
                   ) : (
-                    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm sm:text-base">
+                    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-role-caption sm:text-role-body">
                       {peersBlock.peers.map((peer) => (
                         <li key={peer.ticker}>
-                          <Link
+                          <TextLink
                             href={`/${peer.ticker}`}
                             data-testid="peer-link"
                             title={peer.name ?? undefined}
-                            className="underline underline-offset-4 text-zinc-200 hover:text-white"
+                            className="text-body"
                           >
                             {peer.ticker}
-                          </Link>
+                          </TextLink>
                           {peerRevenue(peer) ? (
-                            <span className="ml-1 text-muted-2 text-xs sm:text-sm" data-testid="peer-revenue">
+                            <span className="ml-1 text-subtle text-role-caption" data-testid="peer-revenue">
                               {peerRevenue(peer)}
                             </span>
                           ) : null}
                         </li>
                       ))}
-                      {peersExtra ? <li className="text-muted-2">{peersExtra}</li> : null}
+                      {peersExtra ? <li className="text-subtle">{peersExtra}</li> : null}
                     </ul>
                   )}
                   {peersBlank ? (
-                    <p className="text-sm text-muted-2" data-testid="peers-reason">
+                    <p className="text-role-caption text-subtle" data-testid="peers-reason">
                       {peersBlank}
                     </p>
                   ) : null}
@@ -595,7 +597,7 @@ export function AnalyzePage({
 
       {afterResults}
 
-      <p className="mt-8 sm:mt-12 text-muted-2 text-sm sm:text-lg px-1">
+      <p className="mt-8 sm:mt-12 text-subtle text-role-body px-1">
         All available annual 10-K years. No login. No ads. No bloat.
       </p>
     </PageShell>
