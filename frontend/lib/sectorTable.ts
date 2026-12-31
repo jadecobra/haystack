@@ -615,6 +615,13 @@ export function debtCell(row: SectorRow): { text: string; title: string | null }
   }
 }
 
+export function debtCellClassName(title: string | null, text: string): string | undefined {
+  if (!title) return undefined;
+  return text === "—"
+    ? "cursor-help"
+    : "cursor-help underline decoration-dotted underline-offset-4";
+}
+
 export function groupHeading(g: SectorGroup, scope: SectorScope = "sp500"): string {
   const kind = g.level === "sector" ? "GICS sector" : "GICS sub-industry";
   return `${g.name} (${kind}) · ${indexLabel(scope)}, by OE yield`;
