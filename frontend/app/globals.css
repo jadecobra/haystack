@@ -27,6 +27,7 @@
   --lm-accent-hover: #e4e4e7;
   --lm-accent-fg: #09090b;
   --lm-danger: #f87171;
+  --lm-chart-baseline: #60a5fa;
 
   --lm-space-1: 0.25rem;
   --lm-space-2: 0.5rem;
@@ -119,6 +120,7 @@
   --color-accent-hover: var(--lm-accent-hover);
   --color-accent-fg: var(--lm-accent-fg);
   --color-danger: var(--lm-danger);
+  --color-chart-baseline: var(--lm-chart-baseline);
   --color-background: var(--lm-canvas);
 
   --container-page: var(--lm-container-max);

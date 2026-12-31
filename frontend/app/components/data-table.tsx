@@ -4,6 +4,14 @@ import * as React from "react";
 import { cellDelayMs } from "../../lib/tableAnimation";
 import { cn } from "../utils/cn";
 import { DisclosureButton } from "./disclosure-button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from "./table";
 
 export type DataTableGroupRow = {
   kind: "group";
@@ -91,121 +99,117 @@ const DataTable = ({
   }
 
   return (
-    <div
-      className={cn(
-        "relative max-h-[70vh] overflow-auto",
-        framed && "rounded-card border border-edge bg-surface p-3 sm:p-6",
-        className
-      )}
+    <Table
+      framed={framed}
+      wrapperClassName={cn("max-h-[70vh] overflow-auto", className)}
+      className="min-w-[36rem]"
+      aria-busy={loading || undefined}
     >
-      <table
-        aria-busy={loading || undefined}
-        className="w-full min-w-[36rem] text-sm sm:text-base border-separate border-spacing-0"
-      >
-        <thead>
-          <tr className="border-b border-edge">
-            {headers.map((header, index) => (
-              <th
-                key={index}
-                scope="col"
-                aria-sort={headerAriaSort?.[index]}
-                className={cn(
-                  "text-left py-2 sm:py-3 px-2 font-semibold text-zinc-400 whitespace-nowrap sticky top-0 border-b border-edge",
-                  headerBg,
-                  index === 0 ? "left-0 z-30" : "z-20 border-l border-edge/40"
-                )}
-              >
-                {header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {indexedRows.map((entry) => {
-            if (entry.kind === "group") {
-              return (
-                <tr key={`group-${entry.rowIndex}`} className="bg-surface">
-                  <th
-                    colSpan={Math.max(headers.length, 1)}
-                    scope="colgroup"
+      <TableHead>
+        <TableRow>
+          {headers.map((header, index) => (
+            <TableHeaderCell
+              key={index}
+              scope="col"
+              aria-sort={headerAriaSort?.[index]}
+              bordered={index > 0}
+              className={cn(
+                "py-2 sm:py-3 sticky top-0",
+                headerBg,
+                index === 0 ? "left-0 z-30" : "z-20",
+              )}
+            >
+              {header}
+            </TableHeaderCell>
+          ))}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {indexedRows.map((entry) => {
+          if (entry.kind === "group") {
+            return (
+              <TableRow key={`group-${entry.rowIndex}`} variant="group">
+                <TableHeaderCell
+                  variant="group"
+                  colSpan={Math.max(headers.length, 1)}
+                  scope="colgroup"
+                  className={cn(
+                    "py-3 sm:py-4",
+                    !entry.isFirstGroup && "pt-4 sm:pt-6",
+                  )}
+                >
+                  {onToggleGroup && entry.id ? (
+                    <DisclosureButton
+                      sectionId={entry.id}
+                      open={entry.open ?? false}
+                      onToggle={onToggleGroup}
+                      className="sticky left-2"
+                    >
+                      {entry.title}
+                    </DisclosureButton>
+                  ) : (
+                    entry.title
+                  )}
+                </TableHeaderCell>
+              </TableRow>
+            );
+          }
+          const { cells, dataIndex, rowIndex } = entry;
+          const stripeVariant = dataIndex % 2 === 0 ? "even" : "odd";
+          const stripeBg = dataIndex % 2 === 0 ? "bg-canvas" : "bg-surface";
+          return (
+            <TableRow key={rowIndex} variant={stripeVariant}>
+              {cells.map((cell, cellIndex) => {
+                const showSkeleton =
+                  loading && cell === "—" && cellIndex > 0;
+                const showReveal =
+                  revealOnReady && !loading && cellIndex > 0;
+                const delay = showReveal
+                  ? cellDelayMs(dataIndex, cellIndex - 1)
+                  : 0;
+                const delayStyle = {
+                  "--lm-cell-delay": `${delay}ms`,
+                } as React.CSSProperties;
+
+                return (
+                  <TableCell
+                    key={cellIndex}
+                    bordered={cellIndex > 0}
+                    striped={cellIndex > 0 && cellIndex % 2 === 1}
                     className={cn(
-                      "text-left py-3 sm:py-4 px-2 font-semibold text-zinc-100 bg-surface border-t-2 border-zinc-600",
-                      !entry.isFirstGroup && "pt-5 sm:pt-6"
+                      "py-2 sm:py-3",
+                      cellIndex === 0
+                        ? `whitespace-normal max-w-[16rem] sm:max-w-xs sticky left-0 z-10 ${stripeBg}`
+                        : "whitespace-nowrap",
+                      loading && cell === "—" && cellIndex === 0 && "text-subtle",
                     )}
                   >
-                    {onToggleGroup && entry.id ? (
-                      <DisclosureButton
-                        sectionId={entry.id}
-                        open={entry.open ?? false}
-                        onToggle={onToggleGroup}
-                        className="sticky left-2"
-                      >
-                        {entry.title}
-                      </DisclosureButton>
-                    ) : (
-                      entry.title
-                    )}
-                  </th>
-                </tr>
-              );
-            }
-            const { cells, dataIndex, rowIndex } = entry;
-            const stripe = dataIndex % 2 === 0 ? "bg-canvas" : "bg-surface";
-            return (
-              <tr key={rowIndex} className={stripe}>
-                {cells.map((cell, cellIndex) => {
-                  const showSkeleton =
-                    loading && cell === "—" && cellIndex > 0;
-                  const showReveal =
-                    revealOnReady && !loading && cellIndex > 0;
-                  const delay = showReveal
-                    ? cellDelayMs(dataIndex, cellIndex - 1)
-                    : 0;
-                  const delayStyle = {
-                    "--lm-cell-delay": `${delay}ms`,
-                  } as React.CSSProperties;
-
-                  return (
-                    <td
-                      key={cellIndex}
-                      className={cn(
-                        "py-2 sm:py-3 px-2 text-zinc-300",
-                        cellIndex === 0
-                          ? `whitespace-normal max-w-[16rem] sm:max-w-xs sticky left-0 z-10 ${stripe}`
-                          : cn(
-                              "whitespace-nowrap border-l border-edge/40",
-                              cellIndex % 2 === 1 && "bg-zinc-400/[0.04]"
-                            ),
-                        loading && cell === "—" && cellIndex === 0 && "text-muted-2"
-                      )}
-                    >
-                      {showSkeleton ? (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="lm-skeleton-bar"
-                          />
-                          <span className="sr-only">—</span>
-                        </>
-                      ) : showReveal ? (
+                    {showSkeleton ? (
+                      <>
                         <span
-                          className="lm-cell-reveal inline-block"
-                          style={delayStyle}
-                        >
-                          {cell}
-                        </span>
-                      ) : (
-                        cell
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                          aria-hidden="true"
+                          className="lm-skeleton-bar"
+                        />
+                        <span className="sr-only">—</span>
+                      </>
+                    ) : showReveal ? (
+                      <span
+                        className="lm-cell-reveal inline-block"
+                        style={delayStyle}
+                      >
+                        {cell}
+                      </span>
+                    ) : (
+                      cell
+                    )}
+                  </TableCell>
+                );
+              })}
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 };
 

@@ -162,6 +162,22 @@ describe("frontend eslint boundaries (#168)", () => {
         `${relPath} should allow semantic tokens`,
       );
     }
+
+    for (const expected of [
+      "app/components/table.tsx",
+      "app/components/data-table.tsx",
+      "app/screen/screen-view.tsx",
+      "app/sectors/page.tsx",
+      "app/sector/[slug]/page.tsx",
+      "app/sector-table.tsx",
+      "app/backtest/page.tsx",
+      "app/backtest/backtest-view.tsx",
+    ]) {
+      assert.ok(
+        MIGRATED_PRIMITIVE_FILES.includes(expected),
+        `${expected} must be covered by MIGRATED_PRIMITIVE_FILES`,
+      );
+    }
   });
 
   it("includes shell, newsletter, analyze, and docs in raw-palette enforcement (#490)", () => {

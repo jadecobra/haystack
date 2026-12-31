@@ -91,6 +91,7 @@ Dark mode (`color-scheme: dark`) is the default so future light-mode work (`#204
 | `--lm-accent-hover` | `bg-accent-hover` | `#e4e4e7` | Primary CTA hover fill |
 | `--lm-accent-fg` | `text-accent-fg` | `#09090b` | Text on primary CTA (`19.06:1` on accent) |
 | `--lm-danger` | `text-danger` and `border-danger` | `#f87171` | Error text (`7.19:1` on canvas) and invalid borders |
+| `--lm-chart-baseline` | `bg-chart-baseline` and `stroke-chart-baseline` | `#60a5fa` | Backtest equal-weight baseline chart series |
 | `--lm-edge` | `border-edge` | `#27272a` | Structural card and section hairline |
 | `--lm-edge-strong` | `border-edge-strong` | `#3f3f46` | Emphasized divider |
 | `--lm-edge-control` | `border-edge-control` | `#71717a` | Interactive control boundary (`4.12:1` on canvas, `3.67:1` on surface) |

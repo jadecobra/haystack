@@ -1,5 +1,17 @@
 import type { Metadata } from "next";
-import { Button, Card, Input, PageShell, TextLink } from "../components";
+import {
+  Button,
+  Card,
+  Input,
+  PageShell,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TextLink,
+} from "../components";
 import { PrimitivesWorkbench } from "./primitives-workbench";
 
 export const metadata: Metadata = {
@@ -375,8 +387,9 @@ export default function DesignPage() {
               Every variant and state of <code className="font-mono text-body">Button</code>,{" "}
               <code className="font-mono text-body">Input</code>,{" "}
               <code className="font-mono text-body">Card</code>,{" "}
-              <code className="font-mono text-body">TextLink</code>, and{" "}
-              <code className="font-mono text-body">DisclosureButton</code>.
+              <code className="font-mono text-body">TextLink</code>,{" "}
+              <code className="font-mono text-body">DisclosureButton</code>, and{" "}
+              <code className="font-mono text-body">Table</code>.
             </p>
           </div>
           <PrimitivesWorkbench />
@@ -559,61 +572,44 @@ export default function DesignPage() {
 
           <div className="space-y-3">
             <h3 className="text-role-card text-strong">Table border and stripe specimen</h3>
-            <div className="overflow-x-auto rounded-card border border-table-border bg-surface p-4">
-              <table className="w-full border-separate border-spacing-0 text-role-caption">
-                <thead>
-                  <tr>
-                    <th
-                      scope="col"
-                      className="border-b border-table-border py-2 px-2 text-left font-semibold text-muted"
-                    >
-                      Metric
-                    </th>
-                    <th
-                      scope="col"
-                      className="border-b border-l border-table-border-subtle py-2 px-2 text-left font-semibold text-muted"
-                    >
-                      FY 2025
-                    </th>
-                    <th
-                      scope="col"
-                      className="border-b border-l border-table-border-subtle py-2 px-2 text-left font-semibold text-muted"
-                    >
-                      FY 2024
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th
-                      colSpan={3}
-                      scope="colgroup"
-                      className="border-t-2 border-table-border-group bg-surface py-3 px-2 text-left font-semibold text-strong"
-                    >
-                      Owner Earnings
-                    </th>
-                  </tr>
-                  <tr className="bg-canvas">
-                    <td className="py-2 px-2 text-body">Operating cash flow</td>
-                    <td className="border-l border-table-border-subtle bg-surface-stripe py-2 px-2 font-mono tabular-nums text-strong">
-                      $118,254
-                    </td>
-                    <td className="border-l border-table-border-subtle py-2 px-2 font-mono tabular-nums text-body">
-                      $110,543
-                    </td>
-                  </tr>
-                  <tr className="bg-surface">
-                    <td className="py-2 px-2 text-body">Maintenance CapEx</td>
-                    <td className="border-l border-table-border-subtle bg-surface-stripe py-2 px-2 font-mono tabular-nums text-strong">
-                      $9,447
-                    </td>
-                    <td className="border-l border-table-border-subtle py-2 px-2 font-mono tabular-nums text-body">
-                      $10,959
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <Table framed>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell scope="col">Metric</TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered>
+                    FY 2025
+                  </TableHeaderCell>
+                  <TableHeaderCell scope="col" bordered>
+                    FY 2024
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                <TableRow variant="group">
+                  <TableHeaderCell variant="group" colSpan={3} scope="colgroup">
+                    Owner Earnings
+                  </TableHeaderCell>
+                </TableRow>
+                <TableRow variant="even">
+                  <TableCell>Operating cash flow</TableCell>
+                  <TableCell bordered striped numeric>
+                    $118,254
+                  </TableCell>
+                  <TableCell bordered numeric className="text-body font-normal">
+                    $110,543
+                  </TableCell>
+                </TableRow>
+                <TableRow variant="odd">
+                  <TableCell>Maintenance CapEx</TableCell>
+                  <TableCell bordered striped numeric>
+                    $9,447
+                  </TableCell>
+                  <TableCell bordered numeric className="text-body font-normal">
+                    $10,959
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
           </div>
         </section>
 

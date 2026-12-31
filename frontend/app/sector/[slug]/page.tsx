@@ -59,13 +59,13 @@ export default async function SectorPage({
 
   return (
     <PageShell maxWidth="wide" textAlign="start">
-      <p className="mb-6 text-sm text-muted-2">
+      <p className="mb-6 text-role-caption text-subtle">
         <TextLink href="/">Back to LongMuch</TextLink>
         {" · "}
         <TextLink href={screenHref}>{indexLabel(initialScope)} screen</TextLink>
       </p>
-      <h1 className="text-3xl sm:text-5xl font-bold tracking-tighter mb-4">Sector comparison</h1>
-      <p className="text-zinc-400 mb-6 text-sm sm:text-base">
+      <h1 className="text-role-display text-strong mb-4">Sector comparison</h1>
+      <p className="text-muted mb-6 text-role-caption sm:text-role-body">
         Owner-earnings yield is the lower of latest-year owner earnings per share divided by the
         prior close, and the average of that yield over the newest annual years (up to five). NI
         margin is the lower of the latest year and that same window. Payback is the longer of price
@@ -76,7 +76,7 @@ export default async function SectorPage({
       </p>
       <Suspense
         fallback={
-          <p className="text-zinc-400" data-testid="sector-table-loading">Working…</p>
+          <p className="text-muted" data-testid="sector-table-loading">Working…</p>
         }
       >
         <SlugSectorTable slug={slug} initialScope={initialScope} initialDebtNone={initialDebtNone} />

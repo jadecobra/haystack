@@ -436,6 +436,14 @@ export const MIGRATED_PRIMITIVE_FILES = [
   "app/components/newsletter-signup.tsx",
   "app/analyze-page.tsx",
   "app/docs/page.tsx",
+  "app/components/table.tsx",
+  "app/components/data-table.tsx",
+  "app/screen/screen-view.tsx",
+  "app/sectors/page.tsx",
+  "app/sector/[slug]/page.tsx",
+  "app/sector-table.tsx",
+  "app/backtest/page.tsx",
+  "app/backtest/backtest-view.tsx",
 ];
 
 const RAW_TAILWIND_PALETTE_RE =
@@ -549,7 +557,9 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: MIGRATED_PRIMITIVE_FILES,
+    files: MIGRATED_PRIMITIVE_FILES.map((file) =>
+      file.replace(/[[\]]/g, "\\$&"),
+    ),
     rules: {
       "haystack/no-raw-color-classes": "error",
     },
