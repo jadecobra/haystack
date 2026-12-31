@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { docsNavLink, oeComparisonLinks } from "./sectorTable.ts";
 
 const shell = readFileSync(new URL("../app/components/page-shell.tsx", import.meta.url), "utf8");
+const rootLayout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
 
 describe("site nav (#65)", () => {
-  it("lists /docs plus the 12 OE Comparison hrefs", () => {
+  it("lists /docs plus the 13 OE Comparison hrefs including /backtest", () => {
     assert.deepEqual(docsNavLink(), {
       label: "How metrics are calculated",
       href: "/docs",
@@ -15,6 +16,7 @@ describe("site nav (#65)", () => {
       oeComparisonLinks().map((link) => link.href),
       [
         "/screen",
+        "/backtest",
         "/sector/communication-services",
         "/sector/consumer-discretionary",
         "/sector/consumer-staples",
@@ -32,6 +34,7 @@ describe("site nav (#65)", () => {
       oeComparisonLinks().map((link) => link.label),
       [
         "S&P",
+        "Backtest",
         "Communication Services",
         "Consumer Discretionary",
         "Consumer Staples",
@@ -47,7 +50,7 @@ describe("site nav (#65)", () => {
     );
   });
 
-  it("renders those hrefs inside site-nav in PageShell", () => {
+  it("renders those hrefs inside a wrapping list in the footer site-nav", () => {
     assert.match(shell, /data-testid="site-nav"/);
     assert.match(shell, /aria-label="Site navigation"/);
     assert.match(shell, /docsNavLink\(\)/);
@@ -55,7 +58,18 @@ describe("site nav (#65)", () => {
     assert.match(shell, /href=\{docsNavLink\(\)\.href\}/);
     assert.match(shell, /href=\{link\.href\}/);
     assert.doesNotMatch(shell, / · /);
-    assert.match(shell, /<p key=\{link\.href\}>/);
+    assert.doesNotMatch(shell, /<p key=\{link\.href\}>/);
+    assert.match(shell, /flex flex-wrap gap-x-4 gap-y-2/);
+    assert.match(shell, /<ul\b/);
+    assert.match(shell, /<li key=\{link\.href\}>/);
+    const mainClose = shell.indexOf("</main>");
+    const footerOpen = shell.indexOf("<footer");
+    const siteNav = shell.indexOf('data-testid="site-nav"');
+    const makerLine = shell.indexOf('data-testid="maker-line"');
+    assert.ok(mainClose !== -1 && footerOpen > mainClose, "footer must follow </main>");
+    assert.ok(siteNav > footerOpen, "site-nav must live inside <footer>");
+    assert.ok(makerLine > footerOpen, "maker-line must live inside <footer>");
+    assert.doesNotMatch(rootLayout, /<footer\b/);
   });
 
   it("adds one Pumping Python maker line and no agbalumo link", () => {
