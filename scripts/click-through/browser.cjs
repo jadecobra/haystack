@@ -514,7 +514,10 @@ async function waitForMetrics(page, timeoutMs, bag) {
       throw alertErr;
     }
     const headings = await page.locator('[data-testid="company-heading"]').allTextContents().catch(() => []);
-    const readyHeading = headings.map((text) => text.trim()).find((text) => /source\s*:/i.test(text));
+    const sources = await page.locator('[data-testid="sec-source-link"]').allTextContents().catch(() => []);
+    const hasReadySource = sources.some((text) => /source\s*:/i.test(text));
+    const readyHeading = headings.map((text) => text.trim()).find((text) => /source\s*:/i.test(text))
+      || (hasReadySource ? headings.map((text) => text.trim()).find(Boolean) : '');
     if (readyHeading) {
       heading = readyHeading;
       break;
@@ -630,7 +633,10 @@ async function runClickThrough(options = {}) {
 
       await record(width, 'sector', async (bag) => {
         const headings = await page.locator('[data-testid="company-heading"]').allTextContents().catch(() => []);
-        const onReadyAapl = headings.some((text) => /source\s*:/i.test(text));
+        const sources = await page.locator('[data-testid="sec-source-link"]').allTextContents().catch(() => []);
+        const onReadyAapl =
+          headings.some((text) => /source\s*:/i.test(text)) ||
+          sources.some((text) => /source\s*:/i.test(text));
         if (!onReadyAapl) {
           const response = await page.goto(`${origin}/AAPL`, { waitUntil: 'domcontentloaded', timeout: 30000 });
           if (response && response.status() >= 400) throw new Error(`page status ${response.status()}`);
