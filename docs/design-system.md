@@ -31,7 +31,7 @@ Design mobile-first and verify zero horizontal overflow across all four target w
 
 - **Breakpoints.** `390px` (mobile base), `768px` (`md`), `1024px` (`lg`), and `1440px` (wide desktop). Use Tailwind `sm:` (`640px`) only when stepping existing shell gutters between mobile and tablet.
 - **Container max-width.** Use one primary container width token: `--lm-container-max` (`80rem` or `1280px`, Tailwind `max-w-page`). Narrow reading views such as `/docs` use `--lm-container-prose` (`48rem` or `768px`, Tailwind `max-w-reading`).
-- **Horizontal gutters.** Use `--lm-gutter-sm` (`1rem` or `16px`, Tailwind `px-gutter-sm`) at `390px` and `--lm-gutter-md` (`1.5rem` or `24px`, Tailwind `sm:px-gutter-md`) at `768px` and above.
+- **Horizontal gutters.** Use `--lm-gutter-sm` (`1rem` or `16px`, Tailwind `px-gutter-sm`) at `390px` and `--lm-gutter-md` (`1.5rem` or `24px`, Tailwind `md:px-gutter-md`) at `768px` and above.
 - **Tables.** Wide data tables scroll inside their own `overflow-x-auto` wrapper so the document viewport never scrolls horizontally.
 
 ## Typography scale
