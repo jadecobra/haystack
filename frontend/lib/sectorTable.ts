@@ -172,10 +172,11 @@ export function docsNavLink(): SiteNavLink {
   return { label: "How metrics are calculated", href: "/docs" };
 }
 
-/** S&P screen plus the 11 sector comparison pages. */
+/** S&P screen, backtest, and the 11 sector comparison pages. */
 export function oeComparisonLinks(): SiteNavLink[] {
   return [
     { label: "S&P", href: "/screen" },
+    { label: "Backtest", href: "/backtest" },
     ...GICS_SECTORS.map((name) => ({ label: name, href: sectorHref(name) })),
   ];
 }
