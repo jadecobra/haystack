@@ -7,6 +7,7 @@ import {
   RESEND_UNSUBSCRIBE_URL,
   WEEKLY_EMAIL_HEADING,
   WEEKLY_EMAIL_SUBJECT,
+  buildWeeklyEmail,
   handleWeeklyBroadcastRequest,
   isoWeekFridayUtc,
   isoWeekUtc,
@@ -222,21 +223,35 @@ describe("GET /api/newsletter/weekly", () => {
 
     const html = String(calls[1].payload?.html ?? "");
     const text = String(calls[1].payload?.text ?? "");
+    const expectedHeadings = [
+      "Price is what I pay",
+      "What am I actually buying?",
+      "How much is a dollar worth?",
+      "How does LULU stack up?",
+      "How much and how long?",
+      "Value is what I get",
+    ];
     for (const part of [html, text]) {
       assert.ok(part.includes(WEEKLY_EMAIL_HEADING));
+      for (const heading of expectedHeadings) {
+        assert.ok(part.includes(heading), `missing heading: ${heading}`);
+      }
       assert.match(part, /LULU/);
       assert.match(part, /lululemon athletica inc\./);
       assert.match(part, /11\.09%/);
       assert.match(part, /\$10\.66/);
       assert.match(part, /\$96\.18/);
       assert.match(part, /https:\/\/longmuch\.com\/LULU/);
+      assert.match(part, /DGS30.*2027-01-08|2027-01-08.*DGS30/);
+      assert.match(part, /as of 2027-01-08/);
       assert.ok(part.includes(WELCOME_DEBT_NOTE));
       assert.ok(part.includes(RESEND_UNSUBSCRIBE_URL));
       assert.match(part, /Unsubscribe/);
-      assert.doesNotMatch(part, /DEBT/);
-      assert.doesNotMatch(part, /BANK/);
     }
     assert.ok(html.includes(`href="${RESEND_UNSUBSCRIBE_URL}"`));
+    assert.doesNotMatch(html, /<svg\b/i);
+    assert.doesNotMatch(html, /<img\b/i);
+    assert.match(html, /<table\b/i);
 
     assert.equal(calls[2].method, "POST");
     assert.equal(calls[2].url, `${RESEND_BROADCASTS_URL}/bc_123/send`);
@@ -564,6 +579,49 @@ describe("GET /api/newsletter/weekly", () => {
       assert.ok(logs.length >= 1, scenario.name);
       assertNoSecretsLogged(logs);
     }
+  });
+
+  it("escapes dynamic HTML fields and matches DGS30 date to priceAsOf", () => {
+    const email = buildWeeklyEmail(
+      {
+        ...LULU_ROW,
+        ticker: "LULU",
+        name: '<script>alert("x")</script> & Co.',
+        sector: "Consumer Discretionary",
+        sub_industry: 'Apparel <b>"Luxury"</b>',
+        price_as_of: "2027-01-08",
+      },
+      {
+        priceAsOf: "2027-01-08",
+        treasuryPct: 4.5,
+        peers: [
+          {
+            ...LULU_ROW,
+            ticker: "PEER",
+            name: '<img src=x onerror=alert(1)>',
+            debt_state: "positive",
+            debt_to_equity: 0.75,
+            no_debt: false,
+          },
+        ],
+      },
+    );
+
+    assert.doesNotMatch(email.html, /<script\b/i);
+    assert.doesNotMatch(email.html, /<img\b/i);
+    assert.doesNotMatch(email.html, /<svg\b/i);
+    assert.ok(email.html.includes("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Co."));
+    assert.ok(email.html.includes("&lt;img src=x onerror=alert(1)&gt;"));
+    assert.ok(email.html.includes("As of 2027-01-08"));
+    assert.ok(email.html.includes("4.50%"));
+    assert.ok(email.text.includes("DGS30) as of 2027-01-08: 4.50%"));
+    assert.match(email.html, /href="https:\/\/longmuch\.com\/LULU"/);
+    assert.match(
+      email.text,
+      /Check the full numbers: https:\/\/longmuch\.com\/LULU(?:\s|$)/,
+    );
+    assert.ok(email.html.includes(RESEND_UNSUBSCRIBE_URL));
+    assert.ok(email.text.includes(RESEND_UNSUBSCRIBE_URL));
   });
 
   it("wires the Next.js route and vercel.json cron without NEXT_PUBLIC_ secrets", () => {
