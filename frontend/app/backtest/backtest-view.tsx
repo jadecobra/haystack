@@ -325,7 +325,7 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
       <Card variant="raised" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-role-caption">
           <span className="font-medium text-strong">Growth of $1</span>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-4 text-role-caption text-muted">
             <span className="inline-flex items-center gap-2">
               <span className="inline-block w-3 h-0.5 bg-strong" aria-hidden="true" />
               Picks
@@ -346,7 +346,7 @@ function BacktestBody({ snapshot }: { snapshot: BacktestSnapshot }) {
 
         <GrowthChart series={activeWindow.series} />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-role-caption text-muted">
           <p data-testid="backtest-beat-spy">
             Beat SPY in {activeWindow.beatSpyCount} of {activeWindow.yearsCount} counted years.
           </p>

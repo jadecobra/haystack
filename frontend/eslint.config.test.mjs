@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ESLint } from "eslint";
 import {
   EFFECT_AND_TIMER_ALLOWLIST,
-  MIGRATED_PRIMITIVE_FILES,
+  OG_IMAGE_ALLOWLIST,
 } from "./eslint.config.mjs";
 
 const FRONTEND_DIR = import.meta.dirname;
@@ -122,8 +122,15 @@ describe("frontend eslint boundaries (#168)", () => {
     );
   });
 
-  it("forbids raw Tailwind palette classes and hex literals in migrated primitives", async () => {
-    for (const relPath of MIGRATED_PRIMITIVE_FILES) {
+  it("forbids raw Tailwind palette classes and hex literals across all non-OG app/*.tsx files", async () => {
+    const samplePaths = [
+      "app/page.tsx",
+      "app/layout.tsx",
+      "app/design/page.tsx",
+      "app/components/button.tsx",
+      "app/any-new-route/page.tsx",
+    ];
+    for (const relPath of samplePaths) {
       const paletteHits = await lintSnippet(
         relPath,
         'export const cls = "text-zinc-300 hover:bg-red-500 border-emerald-400/50 hover:text-white";\n',
@@ -162,65 +169,45 @@ describe("frontend eslint boundaries (#168)", () => {
         `${relPath} should allow semantic tokens`,
       );
     }
-
-    for (const expected of [
-      "app/components/table.tsx",
-      "app/components/data-table.tsx",
-      "app/screen/screen-view.tsx",
-      "app/sectors/page.tsx",
-      "app/sector/[slug]/page.tsx",
-      "app/sector-table.tsx",
-      "app/backtest/page.tsx",
-      "app/backtest/backtest-view.tsx",
-    ]) {
-      assert.ok(
-        MIGRATED_PRIMITIVE_FILES.includes(expected),
-        `${expected} must be covered by MIGRATED_PRIMITIVE_FILES`,
-      );
-    }
   });
 
-  it("includes shell, newsletter, analyze, and docs in raw-palette enforcement (#490)", () => {
-    for (const relPath of [
-      "app/components/page-shell.tsx",
-      "app/components/newsletter-signup.tsx",
-      "app/analyze-page.tsx",
-      "app/docs/page.tsx",
-    ]) {
+  it("forbids off-scale spacing classes and arbitrary px values in non-OG app/*.tsx files", async () => {
+    for (const bad of ["p-3.5", "py-3.5", "gap-5", "space-y-5", "space-y-0.5", "px-[10px]", "w-[42px]", "-top-[10px]"]) {
+      const hits = await lintSnippet(
+        "app/any-new-route/page.tsx",
+        `export const cls = "${bad}";\n`,
+      );
       assert.ok(
-        MIGRATED_PRIMITIVE_FILES.includes(relPath),
-        `${relPath} must be covered by MIGRATED_PRIMITIVE_FILES`,
+        hits.some((m) => m.ruleId === "haystack/no-off-scale-spacing"),
+        `expected ${bad} to fail haystack/no-off-scale-spacing`,
       );
     }
+
+    const okHits = await lintSnippet(
+      "app/any-new-route/page.tsx",
+      'export const okCls = "p-4 md:p-6 gap-2 space-y-8 py-0 px-gutter-sm sm:px-gutter-md min-w-[36rem]";\n',
+    );
+    assert.equal(
+      okHits.filter((m) => m.ruleId === "haystack/no-off-scale-spacing").length,
+      0,
+      "permitted 4px-grid steps and rem table widths should pass",
+    );
   });
 
-  it("includes TickerReport and /[ticker] in raw-palette enforcement (#492)", () => {
-    for (const relPath of [
-      "app/components/ticker-report.tsx",
-      "app/[ticker]/page.tsx",
-    ]) {
-      assert.ok(
-        MIGRATED_PRIMITIVE_FILES.includes(relPath),
-        `${relPath} must be covered by MIGRATED_PRIMITIVE_FILES`,
-      );
-    }
-  });
-
-  it("does not enforce raw color rule on unmigrated pages or OG image", async () => {
-    for (const relPath of [
+  it("exempts only app/[ticker]/opengraph-image.tsx from token and spacing rules", async () => {
+    assert.deepEqual(OG_IMAGE_ALLOWLIST, ["app/[ticker]/opengraph-image.tsx"]);
+    const messages = await lintSnippet(
       "app/[ticker]/opengraph-image.tsx",
-      "app/layout.tsx",
-    ]) {
-      const messages = await lintSnippet(
-        relPath,
-        'export const legacy = "text-zinc-300 bg-[#09090b]";\n',
-      );
-      assert.equal(
-        messages.filter((m) => m.ruleId === "haystack/no-raw-color-classes")
-          .length,
-        0,
-        `${relPath} should remain out of scope for now`,
-      );
-    }
+      'export const og = "text-zinc-300 bg-[#09090b] p-3.5 gap-[12px]";\n',
+    );
+    assert.equal(
+      messages.filter(
+        (m) =>
+          m.ruleId === "haystack/no-raw-color-classes" ||
+          m.ruleId === "haystack/no-off-scale-spacing",
+      ).length,
+      0,
+      "app/[ticker]/opengraph-image.tsx must stay exempt",
+    );
   });
 });

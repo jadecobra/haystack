@@ -28,8 +28,8 @@ import {
 
 function filterChipClass(active: boolean): string {
   return active
-    ? "border-edge-control bg-surface-active text-strong text-xs"
-    : "border-edge-strong bg-transparent text-body hover:bg-surface-hover hover:text-strong text-xs";
+    ? "border-edge-focus bg-surface-active text-strong"
+    : "border-edge-control bg-transparent text-body hover:bg-surface-hover hover:text-strong";
 }
 
 function renderScopeToggle(
@@ -91,7 +91,7 @@ function renderOeYieldCell(row: SectorRow, text: string, testId: string) {
     <span key="oe-yield" data-testid={testId}>
       {text}
       {row.oe_yield != null && row.oe_basis_note ? (
-        <span className="ml-1 text-xs text-subtle">{row.oe_basis_note}</span>
+        <span className="ml-1 text-role-caption text-subtle">{row.oe_basis_note}</span>
       ) : null}
     </span>
   );
@@ -187,7 +187,7 @@ export function SectorTable({
           return (
             <span key="price" data-testid="sector-price" title={cell.title ?? undefined}>
               {cell.amount}
-              {cell.asOf ? <span className="ml-1 text-xs text-subtle">{cell.asOf}</span> : null}
+              {cell.asOf ? <span className="ml-1 text-role-caption text-subtle">{cell.asOf}</span> : null}
             </span>
           );
         }

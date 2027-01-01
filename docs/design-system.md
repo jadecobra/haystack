@@ -12,7 +12,7 @@ LongMuch follows the Apple Human Interface Guidelines (HIG) priorities of clarit
 
 ## Spacing scale
 
-Use a single 4px grid with eight permitted steps. Do not mix off-scale classes such as `p-3.5`, `py-5` outside legacy components pending migration, `gap-5`, or arbitrary `[...px]` spacing values in new or refactored components.
+Use a single 4px grid with eight permitted steps. Do not mix off-scale classes such as `p-3.5`, `py-5`, `gap-5`, `space-y-0.5`, or arbitrary `[...px]` values in `frontend/app/`. ESLint enforces this rule (`haystack/no-off-scale-spacing`) across `frontend/app/**/*.tsx`, with `frontend/app/[ticker]/opengraph-image.tsx` exempt.
 
 | Token | Tailwind step | Value | Common use |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Design mobile-first and verify zero horizontal overflow across all four target w
 
 - **Breakpoints.** `390px` (mobile base), `768px` (`md`), `1024px` (`lg`), and `1440px` (wide desktop). Use Tailwind `sm:` (`640px`) only when stepping existing shell gutters between mobile and tablet.
 - **Container max-width.** Use one primary container width token: `--lm-container-max` (`80rem` or `1280px`, Tailwind `max-w-page`). Narrow reading views such as `/docs` use `--lm-container-prose` (`48rem` or `768px`, Tailwind `max-w-reading`).
-- **Horizontal gutters.** Use `--lm-gutter-sm` (`1rem` or `16px`, Tailwind `px-gutter-sm`) at `390px` and `--lm-gutter-md` (`1.5rem` or `24px`, Tailwind `md:px-gutter-md`) at `768px` and above.
+- **Horizontal gutters.** Use `--lm-gutter-sm` (`1rem` or `16px`, Tailwind `px-gutter-sm`) at `390px` and `--lm-gutter-md` (`1.5rem` or `24px`, Tailwind `sm:px-gutter-md`) at `640px` (`sm:`) and above.
 - **Tables.** Wide data tables scroll inside their own `overflow-x-auto` wrapper so the document viewport never scrolls horizontally.
 
 ## Typography scale
@@ -58,7 +58,7 @@ All roles map to `--text-role-*` tokens in `frontend/app/globals.css`. Sans role
 
 ## Color and surface tokens
 
-Dark mode (`color-scheme: dark`) is the default so future light-mode work (`#204`) requires remapping `:root` variables in `frontend/app/globals.css` rather than editing components. Existing `--lm-*` token names stay supported while new semantic tokens cover text hierarchy, interactive surfaces, and table borders.
+Dark mode (`color-scheme: dark`) is the default so future light-mode work (`#204`) requires remapping `:root` variables in `frontend/app/globals.css` rather than editing components. Existing `--lm-*` token names stay supported while new semantic tokens cover text hierarchy, interactive surfaces, and table borders. ESLint (`haystack/no-raw-color-classes`) forbids raw Tailwind palette classes and hex literals across `frontend/app/**/*.tsx`, with only `frontend/app/[ticker]/opengraph-image.tsx` exempt because `next/og` `ImageResponse` requires inline hex strings.
 
 ### Surfaces
 

@@ -377,7 +377,7 @@ export function AnalyzePage({
                     className={
                       effectivePeersDebtNone
                         ? 'border-edge-focus bg-surface-active text-strong'
-                        : 'text-muted hover:text-strong'
+                        : 'border-edge-control bg-transparent text-body hover:bg-surface-hover hover:text-strong'
                     }
                   >
                     No debt
