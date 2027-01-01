@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "note": "Static snapshot of S&P Composite 1500 constituents (S&P 500, S&P 400, S&P 600) and GICS classifications from Wikipedia. May lag official index changes.",
-  "retrieved": "2026-11-23",
+  "retrieved": "2027-01-01",
   "sources": {
     "sp500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
     "sp400": "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies",
@@ -43,11 +43,6 @@
       "sector": "Information Technology",
       "sub_industry": "Semiconductors"
     },
-    "AES": {
-      "index": "sp500",
-      "sector": "Utilities",
-      "sub_industry": "Independent Power Producers & Energy Traders"
-    },
     "AFL": {
       "index": "sp500",
       "sector": "Financials",
@@ -77,11 +72,6 @@
       "index": "sp500",
       "sector": "Materials",
       "sub_industry": "Specialty Chemicals"
-    },
-    "ARE": {
-      "index": "sp500",
-      "sector": "Real Estate",
-      "sub_industry": "Office REITs"
     },
     "ALGN": {
       "index": "sp500",
@@ -318,11 +308,6 @@
       "sector": "Consumer Discretionary",
       "sub_industry": "Computer & Electronics Retail"
     },
-    "TECH": {
-      "index": "sp500",
-      "sector": "Health Care",
-      "sub_industry": "Life Sciences Tools & Services"
-    },
     "BIIB": {
       "index": "sp500",
       "sector": "Health Care",
@@ -502,6 +487,11 @@
       "index": "sp500",
       "sector": "Communication Services",
       "sub_industry": "Cable & Satellite"
+    },
+    "LNG": {
+      "index": "sp500",
+      "sector": "Energy",
+      "sub_industry": "Oil & Gas Storage & Transportation"
     },
     "CVX": {
       "index": "sp500",
@@ -1618,11 +1608,6 @@
       "sector": "Financials",
       "sub_industry": "Investment Banking & Brokerage"
     },
-    "MOS": {
-      "index": "sp500",
-      "sector": "Materials",
-      "sub_industry": "Fertilizers & Agricultural Chemicals"
-    },
     "MSI": {
       "index": "sp500",
       "sector": "Information Technology",
@@ -1978,10 +1963,20 @@
       "sector": "Financials",
       "sub_industry": "Investment Banking & Brokerage"
     },
+    "RKT": {
+      "index": "sp500",
+      "sector": "Financials",
+      "sub_industry": "Commercial & Residential Mortgage Finance"
+    },
     "ROK": {
       "index": "sp500",
       "sector": "Industrials",
       "sub_industry": "Electrical Components & Equipment"
+    },
+    "ROIV": {
+      "index": "sp500",
+      "sector": "Health Care",
+      "sub_industry": "Biotechnology"
     },
     "ROL": {
       "index": "sp500",
@@ -2047,6 +2042,11 @@
       "index": "sp500",
       "sector": "Information Technology",
       "sub_industry": "Systems Software"
+    },
+    "SN": {
+      "index": "sp500",
+      "sector": "Consumer Discretionary",
+      "sub_industry": "Household Appliances"
     },
     "SHW": {
       "index": "sp500",
@@ -2991,7 +2991,7 @@
     "CSL": {
       "index": "sp400",
       "sector": "Industrials",
-      "sub_industry": "Industrial Conglomerates"
+      "sub_industry": "Building Products"
     },
     "CTRE": {
       "index": "sp400",
@@ -3518,11 +3518,6 @@
       "sector": "Consumer Discretionary",
       "sub_industry": "Homebuilding"
     },
-    "KBR": {
-      "index": "sp400",
-      "sector": "Industrials",
-      "sub_industry": "Diversified Support Services"
-    },
     "KD": {
       "index": "sp400",
       "sector": "Information Technology",
@@ -3622,6 +3617,11 @@
       "index": "sp400",
       "sector": "Industrials",
       "sub_industry": "Cargo Ground Transportation"
+    },
+    "LTH": {
+      "index": "sp400",
+      "sector": "Consumer Discretionary",
+      "sub_industry": "Leisure Facilities"
     },
     "M": {
       "index": "sp400",
@@ -3883,6 +3883,11 @@
       "sector": "Information Technology",
       "sub_industry": "Systems Software"
     },
+    "PAYC": {
+      "index": "sp400",
+      "sector": "Industrials",
+      "sub_industry": "Human Resource & Employment Services"
+    },
     "PB": {
       "index": "sp400",
       "sector": "Financials",
@@ -3921,7 +3926,7 @@
     "PINS": {
       "index": "sp400",
       "sector": "Communication Services",
-      "sub_industry": "Interactive Home Entertainment"
+      "sub_industry": "Interactive Media & Services"
     },
     "PK": {
       "index": "sp400",
@@ -4018,6 +4023,11 @@
       "sector": "Consumer Discretionary",
       "sub_industry": "Homefurnishing Retail"
     },
+    "RIG": {
+      "index": "sp400",
+      "sector": "Energy",
+      "sub_industry": "Oil & Gas Drilling"
+    },
     "RLI": {
       "index": "sp400",
       "sector": "Financials",
@@ -4032,11 +4042,6 @@
       "index": "sp400",
       "sector": "Financials",
       "sub_industry": "Reinsurance"
-    },
-    "ROIV": {
-      "index": "sp400",
-      "sector": "Health Care",
-      "sub_industry": "Biotechnology"
     },
     "RPM": {
       "index": "sp400",
@@ -4163,11 +4168,6 @@
       "sector": "Information Technology",
       "sub_industry": "Semiconductors"
     },
-    "SN": {
-      "index": "sp400",
-      "sector": "Consumer Discretionary",
-      "sub_industry": "Household Appliances"
-    },
     "SNX": {
       "index": "sp400",
       "sector": "Information Technology",
@@ -4202,6 +4202,11 @@
       "index": "sp400",
       "sector": "Industrials",
       "sub_industry": "Building Products"
+    },
+    "SSNC": {
+      "index": "sp400",
+      "sector": "Industrials",
+      "sub_industry": "Research & Consulting Services"
     },
     "ST": {
       "index": "sp400",
@@ -4238,15 +4243,15 @@
       "sector": "Information Technology",
       "sub_industry": "Semiconductors"
     },
-    "TCBI": {
-      "index": "sp400",
-      "sector": "Financials",
-      "sub_industry": "Regional Banks"
-    },
     "TEX": {
       "index": "sp400",
       "sector": "Industrials",
       "sub_industry": "Construction Machinery & Heavy Transportation Equipment"
+    },
+    "TGTX": {
+      "index": "sp400",
+      "sector": "Health Care",
+      "sub_industry": "Biotechnology"
     },
     "THC": {
       "index": "sp400",
@@ -4313,6 +4318,11 @@
       "sector": "Information Technology",
       "sub_industry": "Electronic Manufacturing Services"
     },
+    "TXCP": {
+      "index": "sp400",
+      "sector": "Financials",
+      "sub_industry": "Regional Banks"
+    },
     "TXNM": {
       "index": "sp400",
       "sector": "Utilities",
@@ -4362,11 +4372,6 @@
       "index": "sp400",
       "sector": "Health Care",
       "sub_industry": "Biotechnology"
-    },
-    "VAL": {
-      "index": "sp400",
-      "sector": "Energy",
-      "sub_industry": "Oil & Gas Drilling"
     },
     "VC": {
       "index": "sp400",
@@ -4447,11 +4452,6 @@
       "index": "sp400",
       "sector": "Consumer Discretionary",
       "sub_industry": "Hotels, Resorts & Cruise Lines"
-    },
-    "WHR": {
-      "index": "sp400",
-      "sector": "Consumer Discretionary",
-      "sub_industry": "Household Appliances"
     },
     "WING": {
       "index": "sp400",
@@ -4552,16 +4552,6 @@
       "index": "sp600",
       "sector": "Industrials",
       "sub_industry": "Environmental & Facilities Services"
-    },
-    "ABR": {
-      "index": "sp600",
-      "sector": "Financials",
-      "sub_industry": "Mortgage REITs"
-    },
-    "ACA": {
-      "index": "sp600",
-      "sector": "Industrials",
-      "sub_industry": "Construction & Engineering"
     },
     "ACAD": {
       "index": "sp600",
@@ -4823,6 +4813,11 @@
       "sector": "Utilities",
       "sub_industry": "Multi-Utilities"
     },
+    "AVPT": {
+      "index": "sp600",
+      "sector": "Information Technology",
+      "sub_industry": "Systems Software"
+    },
     "AWI": {
       "index": "sp600",
       "sector": "Industrials",
@@ -4922,11 +4917,6 @@
       "index": "sp600",
       "sector": "Information Technology",
       "sub_industry": "Application Software"
-    },
-    "BLFS": {
-      "index": "sp600",
-      "sector": "Health Care",
-      "sub_industry": "Health Care Supplies"
     },
     "BLKB": {
       "index": "sp600",
@@ -5234,11 +5224,6 @@
       "sub_industry": "Education Services"
     },
     "CWEN": {
-      "index": "sp600",
-      "sector": "Utilities",
-      "sub_industry": "Renewable Electricity"
-    },
-    "CWEN.A": {
       "index": "sp600",
       "sector": "Utilities",
       "sub_industry": "Renewable Electricity"
@@ -5568,6 +5553,11 @@
       "sector": "Consumer Discretionary",
       "sub_industry": "Automotive Parts & Equipment"
     },
+    "FRSH": {
+      "index": "sp600",
+      "sector": "Information Technology",
+      "sub_industry": "Application Software"
+    },
     "FRPT": {
       "index": "sp600",
       "sector": "Consumer Staples",
@@ -5728,6 +5718,11 @@
       "sector": "Financials",
       "sub_industry": "Regional Banks"
     },
+    "HHH": {
+      "index": "sp600",
+      "sector": "Real Estate",
+      "sub_industry": "Real Estate Development"
+    },
     "HIW": {
       "index": "sp600",
       "sector": "Real Estate",
@@ -5793,6 +5788,11 @@
       "sector": "Industrials",
       "sub_industry": "Air Freight & Logistics"
     },
+    "HURN": {
+      "index": "sp600",
+      "sector": "Industrials",
+      "sub_industry": "Research & Consulting Services"
+    },
     "HWKN": {
       "index": "sp600",
       "sector": "Materials",
@@ -5833,10 +5833,10 @@
       "sector": "Financials",
       "sub_industry": "Regional Banks"
     },
-    "INDV": {
+    "INGM": {
       "index": "sp600",
-      "sector": "Health Care",
-      "sub_industry": "Pharmaceuticals"
+      "sector": "Information Technology",
+      "sub_industry": "Technology Distributors"
     },
     "INSP": {
       "index": "sp600",
@@ -6018,11 +6018,6 @@
       "sector": "Consumer Discretionary",
       "sub_industry": "Automotive Parts & Equipment"
     },
-    "LEG": {
-      "index": "sp600",
-      "sector": "Consumer Discretionary",
-      "sub_industry": "Home Furnishings"
-    },
     "LEU": {
       "index": "sp600",
       "sector": "Energy",
@@ -6073,6 +6068,11 @@
       "sector": "Materials",
       "sub_industry": "Agricultural & Farm Machinery"
     },
+    "LOAR": {
+      "index": "sp600",
+      "sector": "Industrials",
+      "sub_industry": "Aerospace & Defense"
+    },
     "LPG": {
       "index": "sp600",
       "sector": "Energy",
@@ -6098,11 +6098,6 @@
       "sector": "Real Estate",
       "sub_industry": "Health Care REITs"
     },
-    "LTH": {
-      "index": "sp600",
-      "sector": "Consumer Discretionary",
-      "sub_industry": "Leisure Facilities"
-    },
     "LUMN": {
       "index": "sp600",
       "sector": "Communication Services",
@@ -6112,11 +6107,6 @@
       "index": "sp600",
       "sector": "Consumer Staples",
       "sub_industry": "Packaged Foods & Meats"
-    },
-    "LXP": {
-      "index": "sp600",
-      "sector": "Real Estate",
-      "sub_industry": "Diversified REITs"
     },
     "LYFT": {
       "index": "sp600",
@@ -6208,6 +6198,11 @@
       "sector": "Utilities",
       "sub_industry": "Electric Utilities"
     },
+    "MGRC": {
+      "index": "sp600",
+      "sector": "Industrials",
+      "sub_industry": "Environmental & Facilities Services"
+    },
     "MGY": {
       "index": "sp600",
       "sector": "Energy",
@@ -6274,6 +6269,11 @@
       "sub_industry": "Water Utilities"
     },
     "MSGK": {
+      "index": "sp600",
+      "sector": "Communication Services",
+      "sub_industry": "Movies & Entertainment"
+    },
+    "MSGR": {
       "index": "sp600",
       "sector": "Communication Services",
       "sub_industry": "Movies & Entertainment"
@@ -6468,6 +6468,11 @@
       "sector": "Energy",
       "sub_industry": "Oil & Gas Equipment & Services"
     },
+    "OLN": {
+      "index": "sp600",
+      "sector": "Materials",
+      "sub_industry": "Diversified Chemicals"
+    },
     "OMCL": {
       "index": "sp600",
       "sector": "Health Care",
@@ -6508,11 +6513,6 @@
       "sector": "Energy",
       "sub_industry": "Oil & Gas Refining & Marketing"
     },
-    "PAYC": {
-      "index": "sp600",
-      "sector": "Industrials",
-      "sub_industry": "Human Resource & Employment Services"
-    },
     "PAYO": {
       "index": "sp600",
       "sector": "Financials",
@@ -6532,11 +6532,6 @@
       "index": "sp600",
       "sector": "Industrials",
       "sub_industry": "Office Services & Supplies"
-    },
-    "PCRX": {
-      "index": "sp600",
-      "sector": "Health Care",
-      "sub_industry": "Pharmaceuticals"
     },
     "PDFS": {
       "index": "sp600",
@@ -6733,17 +6728,7 @@
       "sector": "Communication Services",
       "sub_industry": "Interactive Media & Services"
     },
-    "QRVO": {
-      "index": "sp600",
-      "sector": "Information Technology",
-      "sub_industry": "Semiconductors"
-    },
     "QTWO": {
-      "index": "sp600",
-      "sector": "Information Technology",
-      "sub_industry": "Application Software"
-    },
-    "RAMP": {
       "index": "sp600",
       "sector": "Information Technology",
       "sub_industry": "Application Software"
@@ -6849,6 +6834,11 @@
       "sub_industry": "Building Products"
     },
     "RUSHA": {
+      "index": "sp600",
+      "sector": "Industrials",
+      "sub_industry": "Construction Machinery & Heavy Transportation Equipment"
+    },
+    "RUSHB": {
       "index": "sp600",
       "sector": "Industrials",
       "sub_industry": "Construction Machinery & Heavy Transportation Equipment"
@@ -7103,6 +7093,11 @@
       "sector": "Energy",
       "sub_industry": "Oil & Gas Equipment & Services"
     },
+    "TENB": {
+      "index": "sp600",
+      "sector": "Information Technology",
+      "sub_industry": "Application Software"
+    },
     "TFIN": {
       "index": "sp600",
       "sector": "Financials",
@@ -7112,11 +7107,6 @@
       "index": "sp600",
       "sector": "Health Care",
       "sub_industry": "Health Care Equipment"
-    },
-    "TGTX": {
-      "index": "sp600",
-      "sector": "Health Care",
-      "sub_industry": "Biotechnology"
     },
     "THRM": {
       "index": "sp600",
@@ -7422,6 +7412,11 @@
       "index": "sp600",
       "sector": "Consumer Discretionary",
       "sub_industry": "Other Specialty Retail"
+    },
+    "WK": {
+      "index": "sp600",
+      "sector": "Information Technology",
+      "sub_industry": "Application Software"
     },
     "WKC": {
       "index": "sp600",
