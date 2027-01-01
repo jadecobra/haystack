@@ -172,7 +172,7 @@ describe("frontend eslint boundaries (#168)", () => {
   });
 
   it("forbids off-scale spacing classes and arbitrary px values in non-OG app/*.tsx files", async () => {
-    for (const bad of ["p-3.5", "py-3.5", "gap-5", "space-y-5", "space-y-0.5", "px-[10px]", "w-[42px]"]) {
+    for (const bad of ["p-3.5", "py-3.5", "gap-5", "space-y-5", "space-y-0.5", "px-[10px]", "w-[42px]", "-top-[10px]"]) {
       const hits = await lintSnippet(
         "app/any-new-route/page.tsx",
         `export const cls = "${bad}";\n`,

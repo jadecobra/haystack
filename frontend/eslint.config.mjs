@@ -448,7 +448,7 @@ const PERMITTED_SPACING_STEPS = new Set([
 ]);
 const SPACING_UTILITY_RE =
   /^-?(?:p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|space-x|space-y)-(\d+(?:\.\d+)?|\[[^\]]+\])$/;
-const ARBITRARY_PX_UTILITY_RE = /^[a-z-]+-\[\d+(?:\.\d+)?px\]$/i;
+const ARBITRARY_PX_UTILITY_RE = /^-?[a-z-]+-\[\d+(?:\.\d+)?px\]$/i;
 
 function findRawColorViolation(text) {
   const hexMatch = RAW_HEX_COLOR_RE.exec(text);
