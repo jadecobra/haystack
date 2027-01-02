@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import sys
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +43,8 @@ ICB_SECTOR_TO_GICS: dict[str, str] = {
 DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "us_taxonomy.json"
 SCREENER_URL = "https://api.nasdaq.com/api/screener/stocks?download=true"
 MIN_ROWS = 5000
+_RETRY_BACKOFF_SECONDS = (10, 30)
+_TRANSIENT_ERRORS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
 _NASDAQ_HEADERS = {
     "User-Agent": (
@@ -148,17 +151,31 @@ def lookup_taxonomy(
     return None
 
 
+def _get_screener() -> httpx.Response:
+    """GET the screener, retrying timeouts and dropped connections."""
+    delays = iter(_RETRY_BACKOFF_SECONDS)
+    while True:
+        try:
+            return httpx.get(
+                SCREENER_URL,
+                headers=_NASDAQ_HEADERS,
+                timeout=60,
+                follow_redirects=True,
+            )
+        except _TRANSIENT_ERRORS as exc:
+            delay = next(delays, None)
+            if delay is None:
+                raise
+            print(f"screener fetch failed: {exc}; retrying in {delay}s", file=sys.stderr)
+            time.sleep(delay)
+
+
 def fetch_screener_rows(json_path: Path | None = None) -> list[dict[str, Any]]:
     """Fetch NASDAQ screener rows from disk or the NASDAQ screener API."""
     if json_path is not None:
         payload = json.loads(json_path.read_text(encoding="utf-8"))
     else:
-        resp = httpx.get(
-            SCREENER_URL,
-            headers=_NASDAQ_HEADERS,
-            timeout=60,
-            follow_redirects=True,
-        )
+        resp = _get_screener()
         resp.raise_for_status()
         payload = resp.json()
     if not isinstance(payload, dict):
