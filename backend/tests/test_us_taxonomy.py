@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import MagicMock, call, patch
+
+import httpx
 
 from app.us_taxonomy import (
     ICB_SECTOR_TO_GICS,
@@ -277,6 +282,50 @@ class TestFetchAndCliMain(unittest.TestCase):
             )
             self.assertEqual(code, 0)
             self.assertEqual(set(load_taxonomy(out_path)), {"CRWV", "SOFI"})
+
+
+def _screener_response() -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={"data": {"rows": SAMPLE_SCREENER_ROWS}},
+        request=httpx.Request("GET", SCREENER_URL),
+    )
+
+
+@patch("app.us_taxonomy.time.sleep")
+@patch("app.us_taxonomy.httpx.get")
+class TestScreenerFetchRetry(unittest.TestCase):
+    def test_first_try_success_does_not_sleep(self, get: MagicMock, sleep: MagicMock) -> None:
+        get.return_value = _screener_response()
+
+        self.assertEqual(fetch_screener_rows(), SAMPLE_SCREENER_ROWS)
+        self.assertEqual(get.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_timeout_then_success_returns_rows(self, get: MagicMock, sleep: MagicMock) -> None:
+        get.side_effect = [httpx.ReadTimeout("timed out"), _screener_response()]
+
+        self.assertEqual(fetch_screener_rows(), SAMPLE_SCREENER_ROWS)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(sleep.call_args_list, [call(10)])
+        self.assertEqual([c.kwargs["timeout"] for c in get.call_args_list], [60, 60])
+
+    def test_three_timeouts_refuse_without_writing(self, get: MagicMock, sleep: MagicMock) -> None:
+        get.side_effect = httpx.ReadTimeout("timed out")
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "us_taxonomy.json"
+            out_path.write_text("previous snapshot", encoding="utf-8")
+            stderr = io.StringIO()
+
+            with redirect_stderr(stderr):
+                code = main(["--path", str(out_path), "--min-rows", "2"])
+
+            self.assertEqual(code, 2)
+            self.assertIn("refusing: timed out", stderr.getvalue())
+            self.assertEqual(out_path.read_text(encoding="utf-8"), "previous snapshot")
+            self.assertEqual(list(Path(tmp).iterdir()), [out_path])
+        self.assertEqual(get.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [call(10), call(30)])
 
 
 class TestCommittedSnapshot(unittest.TestCase):
